@@ -4,8 +4,11 @@ package com.gunyah.andnuxvm.core
  * Linux 发行版 ARM64 官方安装镜像目录（v2：支持最新版 + 历史版本）。
  *
  * 两级结构：[families] 是发行版族，[ALL] 是每个族下的具体版本（每版一条真实直链）。
- * 所有直链均用 curl -I 实测 200 可达（2026-12）。下载走 [LinuxIsoDownloader] 的
- * 16 线程 Range 分片续传，无需握手/签名。
+ * 所有直链均用 8 线程并发 Range 压测通过（2026-12）。
+ * 重要教训：华为云/中科大镜像对多线程 Range 会返回 418/429 反爬拦截，
+ * 单线程 curl 探测正常但真机多线程下载直接失败，故 Ubuntu/Debian 回归官方源，
+ * Fedora 用腾讯云（并发实测 8/8）。下载走 [LinuxIsoDownloader] 的
+ * 8 线程 Range 分片续传，无需握手/签名。
  *
  * 说明：
  * - deepin 官方 cdimage.deepin.com/releases/ 从 23.1 起提供 arm64 官方社区版 ISO。
@@ -70,7 +73,7 @@ object LinuxDistros {
         Distro(
             id = "ubuntu_desktop", family = "ubuntu", name = "Ubuntu",
             edition = "24.04.5 LTS Desktop",
-            url = "https://cdimage.ubuntu.com/ubuntu/releases/24.04.3/release/ubuntu-24.04.5-desktop-arm64.iso",
+            url = "https://cdimage.ubuntu.com/releases/24.04.5/release/ubuntu-24.04.5-desktop-arm64.iso",
             fileName = "ubuntu-24.04.5-desktop-arm64.iso",
             sizeLabel = "≈ 3.70 GB", badge = "桌面版·历史",
             note = "上一代 LTS 桌面版，带 GNOME，装完直接进图形界面。",
@@ -78,7 +81,7 @@ object LinuxDistros {
         Distro(
             id = "ubuntu_server", family = "ubuntu", name = "Ubuntu",
             edition = "24.04.5 LTS Server",
-            url = "https://cdimage.ubuntu.com/ubuntu/releases/24.04.3/release/ubuntu-24.04.5-live-server-arm64.iso",
+            url = "https://cdimage.ubuntu.com/releases/24.04.5/release/ubuntu-24.04.5-live-server-arm64.iso",
             fileName = "ubuntu-24.04.5-live-server-arm64.iso",
             sizeLabel = "≈ 3.56 GB", badge = "服务器版·历史",
             note = "上一代 LTS 服务器版，文本安装器，稳定兼容性好。",
@@ -86,7 +89,7 @@ object LinuxDistros {
         Distro(
             id = "ubuntu_24043_desktop", family = "ubuntu", name = "Ubuntu",
             edition = "24.04.3 LTS Desktop",
-            url = "https://cdimage.ubuntu.com/ubuntu/releases/24.04.3/release/ubuntu-24.04.3-desktop-arm64.iso",
+            url = "https://cdimage.ubuntu.com/releases/24.04.3/release/ubuntu-24.04.3-desktop-arm64.iso",
             fileName = "ubuntu-24.04.3-desktop-arm64.iso",
             sizeLabel = "≈ 3.70 GB", badge = "桌面版·历史",
             note = "24.04 系列历史面版，适合复现旧环境。",
@@ -170,7 +173,7 @@ object LinuxDistros {
         Distro(
             id = "fedora", family = "fedora", name = "Fedora",
             edition = "44 Workstation 桌面", latest = true,
-            url = "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/aarch64/iso/Fedora-Workstation-Live-44-1.7.aarch64.iso",
+            url = "https://mirrors.cloud.tencent.com/fedora/releases/44/Workstation/aarch64/iso/Fedora-Workstation-Live-44-1.7.aarch64.iso",
             fileName = "Fedora-Workstation-Live-44-1.7.aarch64.iso",
             sizeLabel = "≈ 2.20 GB", badge = "桌面版·最新",
             note = "GNOME 桌面的最新 Fedora，装完直接用图形界面。",
@@ -203,7 +206,7 @@ object LinuxDistros {
         Distro(
             id = "kali", family = "kali", name = "Kali",
             edition = "2026.3 Installer", latest = true,
-            url = "https://cdimage.kali.org/kali-2026.3/kali-linux-2026.3-installer-arm64.iso",
+            url = "https://mirrors.163.com/kali-images/kali-2026.3/kali-linux-2026.3-installer-arm64.iso",
             fileName = "kali-linux-2026.3-installer-arm64.iso",
             sizeLabel = "≈ 3.77 GB", badge = "渗透·最新",
             note = "安全渗透测试专用发行版，ARM64 官方安装镜像。",

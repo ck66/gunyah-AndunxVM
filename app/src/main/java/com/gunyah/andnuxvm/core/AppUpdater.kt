@@ -28,8 +28,8 @@ import java.util.zip.ZipFile
  */
 object AppUpdater {
     private const val TAG = "AppUpdater"
-    private const val OWNER_REPO = "hetianming/crosvm-gunyah-tm"
-    private const val UA = "GunyahVM-Updater/1.0 (Linux; Android)"
+    private const val OWNER_REPO = "hetianming/gunyah-AndunxVM"
+    private const val UA = "AndnuxVM-Updater/1.0 (Linux; Android)"
 
     private const val SP = "gunyah_update"
     private const val K_SKIPPED = "skipped_tag"     // 用户点「跳过此版本」记下的 tag

@@ -856,6 +856,9 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                 // 多点触控模式（手指）：保留 7788 触摸屏设备给 iOS/手势，绝不删除。
                 // 坐标基准已改为 inputW/H，与 multi-touch[width,height] 声明一致。
                 inputMode == MODE_MULTITOUCH && !isPhysicalPointer -> {
+                    // v3.0.12：多点触控是系统手势，GRUB/UEFI 引导界面用不到——
+                    // 一旦在该模式触摸，说明已进系统，立即关引导手势避免误发 ↑↓/回车。
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) noteDesktopOp(strong = true)
                     detectMultiTouchImeWake(e)   // v3.0：双指同时轻点 → 唤醒宿主输入法
                     EvdevEncoder.sendMultiTouch(
                         NativeInputBridge.sink(NativeInputBridge.CH_TOUCH), e, s.x, s.y)
@@ -1409,10 +1412,12 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                 }
                 if (tpDragging) {
                     buttonDown(false)
+                    noteDesktopOp(strong = true)   // v3.0.12：拖动 = 桌面鼠标操作，立即判定已进系统
                 } else if (!tpMoved && !tpTwoFinger && !tpThreeFinger && !tpLongFired &&
                     e.actionMasked == MotionEvent.ACTION_UP &&
                     now - tpDownTime < TP_TAP_TIMEOUT_MS) {
                     click(false)                 // 轻点 = 左键单击
+                    noteDesktopOp(strong = true)   // v3.0.12：左键单击 = 桌面操作，立即关引导手势
                 }
                 tpDragging = false
                 tpTwoFinger = false
@@ -1431,9 +1436,11 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
      * v3.0.8：记录一次「桌面专属操作」（滚轮/拖动/右键/输入法）——这些在 GRUB 引导界面
      * 毫无意义，出现即说明已进系统。累计到阈值自动关闭引导手势，无需用户手动切。
      */
-    private fun noteDesktopOp() {
+    private fun noteDesktopOp(strong: Boolean = false) {
         if (!grubGestureActive) return
-        grubDesktopOps++
+        // v3.0.12：strong=左键单击/多点触控——GRUB 引导界面绝不会用鼠标左键点选或多点触控，
+        // 出现即确定已进系统，一次就关；滚轮/右键/输入法等弱信号仍累计到阈值才关。
+        grubDesktopOps += if (strong) GRUB_EXIT_OPS else 1
         if (grubDesktopOps >= GRUB_EXIT_OPS) setGrubGesture(false, toast = true, autoLeft = true)
     }
 
@@ -2624,7 +2631,10 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         }
         if (ownerReady) {
             runCatching {
-                dpm.setLockTaskPackages(admin, arrayOf(packageName))
+                // v3.0.12：协同白名单——把 AndnuxVM 与兄弟 GunyahLauncher 一起加入。
+                // 一台设备只能有一个 device owner，谁拿到 owner 就让两个 app 都能静默锁定，
+                // 否则另一个 app 会反复弹「应用已固定 / 知道了」系统框。
+                dpm.setLockTaskPackages(admin, arrayOf(packageName, "com.gunyah.launcher"))
                 dpm.setLockTaskFeatures(admin, 0) // LOCK_TASK_FEATURE_NONE
                 Log.i(TAG, "lockTaskFeatures=NONE applied (bottom nav hidden)")
             }
@@ -2642,7 +2652,8 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
             runCatching {
                 val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? android.app.admin.DevicePolicyManager
                 val admin = android.content.ComponentName(this, com.gunyah.andnuxvm.core.DeviceOwnerReceiver::class.java)
-                dpm?.setLockTaskPackages(admin, arrayOf(pkg))
+                // v3.0.12：协同白名单，两个 app 一起加，避免另一个反复弹「应用已固定」框。
+                dpm?.setLockTaskPackages(admin, arrayOf(pkg, "com.gunyah.launcher"))
                 Log.i(TAG, "lock-task whitelist via dpm (device owner)")
             }
         }
@@ -2656,6 +2667,16 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                     "esac", timeoutMs = 8000)
             Log.i(TAG, "lock-task whitelist secure rc=${r.code}")
         }
+    }
+
+    /** v3.0.12：本包是否真的在 lock-task 白名单里（系统 dpm 视角）。
+     *  只有它返回 true，startLockTask 才会静默进入 LOCKED 模式；否则必弹「应用已固定」确认框。
+     *  用 dpm.isLockTaskPermitted 直接问系统，比看 ownerReady 更准——兄弟 app 拿到 owner
+     *  并把我们加进白名单时，这里同样会返回 true。 */
+    private fun isLockPermitted(): Boolean {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? android.app.admin.DevicePolicyManager
+            ?: return false
+        return runCatching { dpm.isLockTaskPermitted(packageName) }.getOrDefault(false)
     }
 
     private fun applySoftLock() {
@@ -2677,8 +2698,15 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                 @Suppress("DEPRECATION")
                 runCatching { am?.isInLockTaskMode ?: false }.getOrDefault(false)
             }
-            if (!inLock) runCatching { startLockTask() }
-            Log.i(TAG, "hard lock on (screen pinning, unconditional)")
+            // v3.0.12：只在本包真的进入白名单时才 startLockTask，否则系统会弹
+            // 「应用已固定 / 知道了 / 不用了」确认框——每次进显示器都弹，很烦。
+            // 没进白名单就跳过硬锁，靠沉浸式 + 手势排除区软件锁兜底，保证不弹框。
+            if (!inLock && isLockPermitted()) {
+                runCatching { startLockTask() }
+                Log.i(TAG, "hard lock on (lock-task LOCKED, silent)")
+            } else {
+                Log.w(TAG, "skip startLockTask: not allowlisted → avoid screen-pinning dialog (soft lock only)")
+            }
         }
         // v1.5.5：上锁后按底部导航条高度重算画面让位，保证 guest 任务栏可点。
         runCatching { updateSurfaceLayout() }
@@ -2723,7 +2751,12 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                 @Suppress("DEPRECATION")
                 runCatching { am?.isInLockTaskMode ?: false }.getOrDefault(false)
             }
-            if (!inLock) runCatching { startLockTask() }
+            // v3.0.12：同上，未在白名单就不 startLockTask，杜绝「应用已固定」框。
+            if (!inLock && isLockPermitted()) {
+                runCatching { startLockTask() }
+            } else {
+                Log.w(TAG, "syncSoftLock: skip startLockTask (not allowlisted)")
+            }
         }
         // v1.5.5：默认进入显示器也按底部导航条高度重算让位（任务栏落到可点区）。
         runCatching { updateSurfaceLayout() }

@@ -11,6 +11,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -31,6 +33,8 @@ import com.gunyah.andnuxvm.core.GunyahManager
 import com.gunyah.andnuxvm.core.ToolchainService
 import com.gunyah.andnuxvm.core.LinuxDistros
 import com.gunyah.andnuxvm.core.LinuxIsoDownloadService
+import com.gunyah.andnuxvm.core.AppUpdater
+import com.gunyah.andnuxvm.core.UpdateService
 import java.io.File
 
 /**
@@ -57,6 +61,7 @@ class LinuxHomeActivity : BaseActivity() {
     private lateinit var primaryBtn: Button
     private lateinit var metaHint: TextView
     private lateinit var hintCard: LinearLayout
+    private lateinit var quickRow: LinearLayout   // 从盘启动/停止 快捷行（RUNNING 态隐藏，避免与主按钮「停止虚拟机」重复）
 
     private var dlReceiver: BroadcastReceiver? = null
     private var tcReceiver: BroadcastReceiver? = null
@@ -78,6 +83,11 @@ class LinuxHomeActivity : BaseActivity() {
     // 启动轮询：主界面内等待 UEFI，不再进控制台
     private var bootPolling = false
     private var bootStartAt = 0L
+    // VM 运行状态检测代次：划后台/切页面会触发多个异步检测，只接受最新一次结果，
+    // 避免旧结果迟到回写导致「停止虚拟机 / 启动安装」按钮来回闪跳。
+    private var vmCheckSeq = 0
+    // v3.0.16：状态切换防抖 + 淡入淡出，避免「停止虚拟机/启动安装」秒闪
+    private var phaseSwitchRunnable: Runnable? = null
 
     companion object {
         private const val K_ISO = "iso_path"
@@ -86,6 +96,7 @@ class LinuxHomeActivity : BaseActivity() {
         private const val K_BOOTED = "booted_disk"
         private const val K_NEED_REBOOT = "need_reboot_after_module"  // 首次下载内核模块后待重启
         private const val REQ_LOCAL_ISO = 7301   // 内嵌文件管理选择本地 ISO
+        private const val CARD_GAP_DP = 12f      // 统一卡片间距：所有卡片之间一致，避免忽大忽小
     }
 
     // ---------------- 主题色：跟随宿主机系统深色/浅色 ----------------
@@ -154,6 +165,8 @@ class LinuxHomeActivity : BaseActivity() {
                 }
             }, 600)
         }
+        // v3.0.20：每次启动检测 GitHub Release 新版本（有更新才弹，静默失败）
+        ui.postDelayed({ checkForUpdate() }, 900)
     }
 
     /** 系统深色/浅色切换时跟随重建 UI（配合 Manifest 的 configChanges="uiMode"）。 */
@@ -172,18 +185,59 @@ class LinuxHomeActivity : BaseActivity() {
     }
 
     private fun refreshVmStatus() {
+        val seq = ++vmCheckSeq
         Thread {
-            val running = runCatching { GunyahManager.isVmRunning() }.getOrDefault(false)
+            var running = runCatching { GunyahManager.isVmRunning() }.getOrDefault(false)
+            // v3.0.15：从任务栏划掉后台再回来时，进程刚被调度回来，pidof crosvm 可能
+            // 瞬时读不到 → 误判「未运行」从而把按钮从「停止虚拟机」切成「启动安装」。
+            // 首次读到未运行时延迟复检一次，两次都未运行才确认已停。
+            if (!running) {
+                Thread.sleep(500)
+                running = runCatching { GunyahManager.isVmRunning() }.getOrDefault(false)
+            }
             ui.post {
-                if (isFinishing || isDestroyed) return@post
+                if (isFinishing || isDestroyed || seq != vmCheckSeq) return@post
                 when {
-                    running && phase != Phase.RUNNING -> setPhase(Phase.RUNNING)
+                    running && phase != Phase.RUNNING -> animateToPhase(Phase.RUNNING)
                     !running && phase == Phase.RUNNING ->
-                        setPhase(if (sp.getString(K_ISO, "").isNullOrBlank()) Phase.IDLE else Phase.READY)
+                        animateToPhase(if (sp.getString(K_ISO, "").isNullOrBlank()) Phase.IDLE else Phase.READY)
                     running && phase == Phase.RUNNING -> updateRunningMemory()  // 刷新真实内存显示
                 }
             }
         }.start()
+    }
+
+    /**
+     * v3.0.16：VM 状态校正走「淡出→切换→淡入」慢动画，取代瞬间硬切。
+     * 切换前先短暂淡出整块内容，setPhase 后再淡入，连续触发时通过清除旧任务合并，
+     * 这样即便检测偶有抖动，视觉上也是平滑过渡而不是秒闪。
+     */
+    private fun animateToPhase(target: Phase) {
+        phaseSwitchRunnable?.let { ui.removeCallbacks(it) }
+        val targets = listOfNotNull(
+            if (::ringIcon.isInitialized) ringIcon else null,
+            if (::ringPct.isInitialized) ringPct else null,
+            if (::ringState.isInitialized) ringState else null,
+            if (::ringSub.isInitialized) ringSub else null,
+            if (::primaryBtn.isInitialized) primaryBtn else null,
+            if (::quickRow.isInitialized) quickRow else null,
+            if (::metaHint.isInitialized) metaHint else null,
+        )
+        // 淡出
+        targets.forEach { v -> v.animate().cancel(); v.animate().alpha(0f).setDuration(160).start() }
+        val r = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            setPhase(target)
+            // 淡入（新 setPhase 可能改了 visibility，只淡入仍可见的）
+            targets.forEach { v ->
+                if (v.visibility == View.VISIBLE) {
+                    v.alpha = 0f
+                    v.animate().alpha(1f).setDuration(280).start()
+                }
+            }
+        }
+        phaseSwitchRunnable = r
+        ui.postDelayed(r, 170)   // 等淡出完成再切内容
     }
 
     /** RUNNING 态副标题：显示真实内存（含降档情况），避免用户误以为固定 2G。 */
@@ -253,10 +307,10 @@ class LinuxHomeActivity : BaseActivity() {
                     }
                     else -> {
                         restorePhase()
-                        // 冷启动若 VM 仍在跑（如从显示器杀掉页面后重进），校正圈圈为运行中
-                        runCatching { GunyahManager.isVmRunning() }.getOrDefault(false).let { vmOn ->
-                            if (vmOn) ui.post { setPhase(Phase.RUNNING) }
-                        }
+                        // 冷启动若 VM 仍在跑（如从显示器杀掉页面后重进），校正圈圈为运行中。
+                        // 统一走 refreshVmStatus（带代次 + 降级复检）：此处不再另起一路 pidof，
+                        // 否则与 onResume 的检测竞争，会把按钮在「停止虚拟机/启动安装」间来回拉扯。
+                        refreshVmStatus()
                     }
                 }
             }
@@ -319,7 +373,9 @@ class LinuxHomeActivity : BaseActivity() {
         val d = resources.displayMetrics.density
         stepsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding((18 * d).toInt(), (16 * d).toInt(), (18 * d).toInt(), 0)
+            // 透明背景 + 细线描边圆角，与其他卡片同款；内部留白让进度条不贴边
+            background = rounded(Color.TRANSPARENT, 15f, C_LINE)
+            setPadding((16 * d).toInt(), (13 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
         }
         val labels = arrayOf("选镜像", "下载", "安装", "启动")
         for (i in 0..3) {
@@ -360,7 +416,7 @@ class LinuxHomeActivity : BaseActivity() {
             seg.addView(row)
             stepsRow.addView(seg)
         }
-        root.addView(stepsRow, MATCH to WRAP)
+        root.addView(stepsRow, cardParams(22f, CARD_GAP_DP, 22f))
         updateSteps(0)
     }
 
@@ -504,7 +560,7 @@ class LinuxHomeActivity : BaseActivity() {
             addView(metaPick)
             setOnClickListener { showDistroDialog() }
         }
-        root.addView(metaCard, cardParams(22f, 14f, 22f))
+        root.addView(metaCard, cardParams(22f, CARD_GAP_DP, 22f))
 
         metaHint = TextView(this).apply {
             text = ""
@@ -530,7 +586,7 @@ class LinuxHomeActivity : BaseActivity() {
                 setOnClickListener { showHelpDialog() }
             })
         }
-        root.addView(hintCard, cardParams(22f, 8f, 22f))
+        root.addView(hintCard, cardParams(22f, CARD_GAP_DP, 22f))
     }
 
     // ---------------- 状态驱动主按钮 ----------------
@@ -547,7 +603,7 @@ class LinuxHomeActivity : BaseActivity() {
             visibility = View.GONE
             setOnClickListener { onPrimaryClick() }
         }
-        root.addView(primaryBtn, cardParams(22f, 4f, 22f))
+        root.addView(primaryBtn, cardParams(22f, CARD_GAP_DP, 22f))
     }
 
     private fun onPrimaryClick() = guardedClick {
@@ -670,6 +726,171 @@ class LinuxHomeActivity : BaseActivity() {
         }.start()
     }
 
+    // ==================== 应用自更新（GitHub Release → 下载 → ROOT 静默安装） ====================
+
+    /** 每次启动检测一次更新：有新版本才弹框；无更新或网络失败都静默，不打扰用户。 */
+    private fun checkForUpdate() {
+        if (isFinishing || isDestroyed) return
+        AppUpdater.check(this) { result ->
+            if (isFinishing || isDestroyed) return@check
+            if (result.state == AppUpdater.STATE_AVAILABLE) result.info?.let { showUpdateDialog(it) }
+        }
+    }
+
+    /** 发现新版本：主题化卡片弹窗（版本 / 更新日志 / 大小 + 立即更新 / 跳过 / 稍后）。 */
+    private fun showUpdateDialog(info: AppUpdater.UpdateInfo) {
+        val d = resources.displayMetrics.density
+        val pad = { dp: Int -> (dp * d).toInt() }
+        val sizeText = if (info.size > 0) "%.1f MB".format(info.size / 1024f / 1024f) else "约 2.9 MB"
+
+        var dialog: AlertDialog? = null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(C_PANEL, 20f, C_LINE)
+            setPadding(pad(20), pad(20), pad(20), pad(16))
+            minimumWidth = pad(300)
+        }
+        card.addView(TextView(this).apply {
+            text = "发现新版本 ${info.tag}"; textSize = 18f
+            setTextColor(C_TXT); typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = "当前 ${BuildConfig.VERSION_NAME} → ${info.versionName}  ·  $sizeText"
+            textSize = 11.5f; setTextColor(C_SUB); setPadding(0, pad(4), 0, 0)
+        })
+        card.addView(TextView(this).apply {
+            text = "更新内容"; textSize = 13f; setTextColor(C_CY)
+            typeface = Typeface.DEFAULT_BOLD; setPadding(0, pad(14), 0, pad(4))
+        })
+        val logScroll = ScrollView(this).apply {
+            background = rounded(C_TRACK, 10f, C_LINE)
+            setPadding(pad(10), pad(8), pad(10), pad(8))
+        }
+        logScroll.addView(TextView(this).apply {
+            text = info.body.ifBlank { "· 修复若干问题，提升稳定性" }
+            textSize = 12f; setTextColor(C_TXT); setLineSpacing(3f, 1.2f)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(logScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pad(200)))
+
+        fun action(label: String, primary: Boolean): TextView = TextView(this).apply {
+            text = label; textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; isClickable = true
+            setPadding(0, pad(11), 0, pad(11))
+            background = if (primary) roundedGradient(intArrayOf(C_CY, C_IN), 12f)
+                         else rounded(C_TRACK, 12f, C_LINE)
+            setTextColor(if (primary) C_BTN_TXT else C_TXT)
+        }
+        val btnInstall = action("立即更新", true)
+        val btnSkip = action("跳过此版本", false)
+        val btnLater = action("稍后", false)
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, pad(16), 0, 0)
+            addView(btnInstall, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(btnSkip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = pad(8) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(btnLater, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = pad(8) })
+
+        dialog = AlertDialog.Builder(this).setView(card).setCancelable(true).create()
+        dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        btnLater.setOnClickListener { dialog?.dismiss() }
+        btnSkip.setOnClickListener {
+            AppUpdater.skipThisVersion(this@LinuxHomeActivity, info.tag)
+            dialog?.dismiss()
+            Toast.makeText(this, "已跳过 ${info.tag}", Toast.LENGTH_SHORT).show()
+        }
+        btnInstall.setOnClickListener {
+            dialog?.dismiss()
+            showUpdateProgressDialog(info)
+            UpdateService.start(this@LinuxHomeActivity, info)
+        }
+        dialog?.show()
+    }
+
+    /** 更新进度弹框：跟随 UpdateService 广播显示百分比 / 安装状态，完成后重启应用。 */
+    private fun showUpdateProgressDialog(info: AppUpdater.UpdateInfo) {
+        val d = resources.displayMetrics.density
+        val pad = { dp: Int -> (dp * d).toInt() }
+
+        var dialog: AlertDialog? = null
+        val pctText = TextView(this).apply {
+            text = "准备中…"; textSize = 28f; setTextColor(C_CY)
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setPadding(0, pad(18), 0, pad(6))
+        }
+        val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val detail = TextView(this).apply {
+            text = "正在连接更新服务器…"; textSize = 12f; setTextColor(C_SUB)
+            gravity = Gravity.CENTER; setPadding(0, pad(10), 0, 0)
+        }
+        val btnCancel = TextView(this).apply {
+            text = "取消更新"; textSize = 13.5f; setTextColor(C_TXT)
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; isClickable = true
+            setPadding(0, pad(11), 0, pad(11)); background = rounded(C_TRACK, 12f, C_LINE)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(C_PANEL, 20f, C_LINE)
+            setPadding(pad(22), pad(22), pad(22), pad(18))
+            minimumWidth = pad(300)
+            addView(TextView(this@LinuxHomeActivity).apply {
+                text = "正在更新到 ${info.tag}"; textSize = 18f
+                setTextColor(C_TXT); typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(pctText)
+            addView(pb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pad(10)))
+            addView(detail)
+            addView(btnCancel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = pad(18) })
+        }
+        dialog = AlertDialog.Builder(this).setView(card).setCancelable(false).create()
+        dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent == null || isFinishing || isDestroyed) return
+                when (intent.getStringExtra("phase") ?: return) {
+                    "downloading" -> {
+                        val p = intent.getIntExtra("percent", 0)
+                        pctText.text = "$p%"; pb.progress = p
+                        detail.text = intent.getStringExtra("phaseMsg").takeUnless { it.isNullOrBlank() } ?: "正在下载更新包…"
+                    }
+                    "installing" -> {
+                        pctText.text = "安装中"; pb.progress = 100
+                        detail.text = "正在安装更新，请勿退出…"; btnCancel.isEnabled = false
+                    }
+                    "done" -> {
+                        pctText.text = "完成"; pb.progress = 100
+                        dialog?.dismiss(); restartAppAfterUpdate()
+                    }
+                    "cancelled" -> {
+                        dialog?.dismiss(); Toast.makeText(this@LinuxHomeActivity, "已取消更新", Toast.LENGTH_SHORT).show()
+                    }
+                    "failed" -> {
+                        val err = intent.getStringExtra("error") ?: "未知错误"
+                        dialog?.dismiss(); Toast.makeText(this@LinuxHomeActivity, "更新失败：$err", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        try { registerReceiver(receiver, IntentFilter(UpdateService.ACTION_STATE)) } catch (_: Exception) {}
+        btnCancel.setOnClickListener {
+            UpdateService.cancel(this@LinuxHomeActivity)
+            Toast.makeText(this, "正在取消更新…", Toast.LENGTH_SHORT).show()
+        }
+        dialog?.setOnDismissListener { try { unregisterReceiver(receiver) } catch (_: Exception) {} }
+        dialog?.show()
+    }
+
+    /** 安装完成后重启到冷启动页，让新版本生效。 */
+    private fun restartAppAfterUpdate() {
+        try {
+            val i = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (i != null) { startActivity(i); Runtime.getRuntime().exit(0) }
+        } catch (_: Exception) {}
+    }
+
     /**
      * 下载失败态的「重试」：按失败类型重新触发。
      *  - toolchain：重新启动带通知的工具链下载服务（running 已由服务 finally 置 false）。
@@ -691,13 +912,12 @@ class LinuxHomeActivity : BaseActivity() {
     // ---------------- 快捷操作 ----------------
     private fun buildQuickActions() {
         val d = resources.displayMetrics.density
-        val row = LinearLayout(this).apply {
+        quickRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding((22 * d).toInt(), (14 * d).toInt(), (22 * d).toInt(), 0)
         }
-        row.addView(quickItem("▶", "从盘启动", C_CY) { guardedClick { startBootExisting() } })
-        row.addView(quickItem("■", "停止", C_DANGER) { guardedClick { confirmStopVm() } })
-        root.addView(row, MATCH to WRAP)
+        quickRow.addView(quickItem("▶", "从盘启动", C_CY) { guardedClick { startBootExisting() } })
+        quickRow.addView(quickItem("■", "停止", C_DANGER) { guardedClick { confirmStopVm() } })
+        root.addView(quickRow, cardParams(22f, CARD_GAP_DP, 22f))
 
         // 原生显示入口：直接进 guest 桌面（需 VM 已启动，未启动则提示）
         val displayBtn = Button(this).apply {
@@ -714,7 +934,7 @@ class LinuxHomeActivity : BaseActivity() {
                 startActivity(Intent(this@LinuxHomeActivity, VmDisplayActivity::class.java))
             }
         }
-        root.addView(displayBtn, cardParams(22f, 10f, 22f))
+        root.addView(displayBtn, cardParams(22f, CARD_GAP_DP, 22f))
     }
 
     private fun quickItem(icon: String, label: String, color: Int, click: () -> Unit): LinearLayout {
@@ -758,6 +978,17 @@ class LinuxHomeActivity : BaseActivity() {
             setPadding((16 * d).toInt(), (2 * d).toInt(), (16 * d).toInt(), (20 * d).toInt())
         }, MATCH to WRAP)
         refreshToolchainStatus()
+    }
+
+    /**
+     * 打开 QQ 讨论组：用应用内 WebView 直接加载官方邀请页，
+     * 不走系统 ACTION_VIEW，避免弹出「选择浏览器」消歧框。
+     * 网页里的「加入群聊」会触发 mqqapi:// 协议，由 WebView 拦截后拉起 QQ 客户端申请加群。
+     */
+    private fun openQqGroup() {
+        startActivity(Intent(this, QqGroupActivity::class.java).apply {
+            putExtra(QqGroupActivity.EXTRA_URL, "https://qm.qq.com/q/2IZxV7hNWU")
+        })
     }
 
     /** 异步检测工具链状态并更新底部状态行。 */
@@ -1094,6 +1325,18 @@ class LinuxHomeActivity : BaseActivity() {
         if (::toolStatus.isInitialized) {
             toolStatus.visibility = if (p == Phase.TOOLCHAIN_DL) View.GONE else View.VISIBLE
         }
+        // RUNNING 态主按钮已是「停止虚拟机」，隐藏从盘启动/停止快捷行，避免出现两个「停止」入口
+        if (::quickRow.isInitialized) {
+            quickRow.visibility = if (p == Phase.RUNNING) View.GONE else View.VISIBLE
+        }
+        // 修复「空白卡片」：淡出动画把 alpha 置 0 后，若状态切换走的是直接 setPhase
+        // （而非 animateToPhase），控件会停在「VISIBLE 但完全透明」——占位却看不见。
+        // 这里对所有本应可见的控件强制恢复 alpha，快捷行不再变成空白。
+        if (::ringIcon.isInitialized) {
+            listOf(ringIcon, ringPct, ringState, ringSub, primaryBtn, quickRow, metaHint).forEach { v ->
+                if (v.visibility == View.VISIBLE && v.alpha != 1f) v.alpha = 1f
+            }
+        }
         when (p) {
             Phase.IDLE -> {
                 ring.progress = 0f; ring.invalidate()
@@ -1382,6 +1625,27 @@ class LinuxHomeActivity : BaseActivity() {
                     text = "主页 ›"; textSize = 11.5f; setTextColor(C_CY)
                 })
                 devCard.addView(coolapkRow)
+                // QQ 讨论组行：整行可点，直接拉起 QQ 客户端进群（透明底企鹅图标）
+                val qqRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, pad(10), 0, 0)
+                    isClickable = true
+                    setOnClickListener { openQqGroup() }
+                }
+                qqRow.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.qq_icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    contentDescription = "QQ讨论组"
+                }, LinearLayout.LayoutParams(pad(28), pad(28)).apply { rightMargin = pad(9) })
+                qqRow.addView(TextView(this).apply {
+                    text = "QQ 讨论组"; textSize = 12f; setTextColor(C_CY)
+                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                qqRow.addView(TextView(this).apply {
+                    text = "加入 ›"; textSize = 11.5f; setTextColor(C_CY)
+                })
+                devCard.addView(qqRow)
                 card.addView(devCard)
 
                 val scroll = ScrollView(this).apply { addView(card) }
@@ -1486,13 +1750,67 @@ class LinuxHomeActivity : BaseActivity() {
     }
 
     // ---------------- 启动链（原样保留） ----------------
-    private fun startInstall() {
+    /**
+     * root 下判断文件是否真实存在：/sdcard 与 /storage/emulated/0 都映射到 /data/media/0。
+     * v3.0.11：从 startBootOnHome 的局部函数提取为成员方法，供 startInstall 提前校验安装盘/ISO。
+     */
+    private fun pathExists(p: String): Boolean {
+        if (p.isBlank()) return false
+        val rp = when {
+            p.startsWith("/sdcard/") -> "/data/media/0/" + p.removePrefix("/sdcard/")
+            p.startsWith("/storage/emulated/0/") -> "/data/media/0/" + p.removePrefix("/storage/emulated/0/")
+            else -> p
+        }
+        return try {
+            com.gunyah.andnuxvm.core.RootShell
+                .exec("test -f '${rp.replace("'", "'\\''")}' && echo OK", timeoutMs = 5000)
+                .stdout.contains("OK")
+        } catch (t: Throwable) { false }
+    }
+
+    private fun startInstall(skipDiskCheck: Boolean = false) {
         val iso = sp.getString(K_ISO, "") ?: ""
-        val target = sp.getString(K_TARGET, "") ?: ""
         if (iso.isBlank()) { Toast.makeText(this, "请先下载 ISO 或选择已有镜像", Toast.LENGTH_SHORT).show(); return }
+        // v3.0.11：ISO 记录还在但文件已丢失 → 清掉并回到选镜像，别等到后台才硬拦截。
+        if (!pathExists(iso)) {
+            sp.edit().remove(K_ISO).apply()
+            setPhase(Phase.IDLE)
+            showDistroDialog()
+            Toast.makeText(this, "镜像 ISO 已丢失，请重新下载或导入", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val target = sp.getString(K_TARGET, "") ?: ""
         if (target.isBlank()) {
             Toast.makeText(this, "未检测到安装盘，请先新建安装盘", Toast.LENGTH_SHORT).show()
             showCreateDiskDialog()
+            return
+        }
+        // v3.0.11：安装盘记录还在但文件已丢失 → 自动用原文件名重建（默认 64G）再继续启动，
+        // 而不是等后台 startBootOnHome 检测后直接 fail 拦截。
+        if (!skipDiskCheck && !pathExists(target)) {
+            val diskName = File(target).name
+            Toast.makeText(this, "安装盘 $diskName 已丢失，正在自动重建…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val r = GunyahManager.createQcow2Disk(this@LinuxHomeActivity, diskName, 64)
+                ui.post {
+                    if (isFinishing || isDestroyed) return@post
+                    r.fold(
+                        onSuccess = { path ->
+                            sp.edit().putString(K_TARGET, path).apply()
+                            metaHint.text = "安装盘：${File(path).name}"
+                            metaHint.visibility = View.VISIBLE
+                            // skipDiskCheck=true：刚建好的盘直接信任，避免路径映射差异导致反复重建。
+                            startInstall(skipDiskCheck = true)
+                        },
+                        onFailure = {
+                            sp.edit().remove(K_TARGET).apply()
+                            Toast.makeText(this@LinuxHomeActivity, "自动重建失败，请手动新建安装盘", Toast.LENGTH_LONG).show()
+                            showCreateDiskDialog()
+                        },
+                    )
+                }
+            }.start()
             return
         }
 
@@ -1561,22 +1879,12 @@ class LinuxHomeActivity : BaseActivity() {
 
         // ---- 后台下发启动（镜像检查 → 工具链 → start）----
         Thread {
-            fun realPath(p: String): String = when {
-                p.startsWith("/sdcard/") -> "/data/media/0/" + p.removePrefix("/sdcard/")
-                p.startsWith("/storage/emulated/0/") -> "/data/media/0/" + p.removePrefix("/storage/emulated/0/")
-                else -> p
-            }
-            fun exists(p: String): Boolean = try {
-                val rp = realPath(p)
-                com.gunyah.andnuxvm.core.RootShell
-                    .exec("test -f '${rp.replace("'", "'\\''")}' && echo OK", timeoutMs = 8000)
-                    .stdout.contains("OK")
-            } catch (t: Throwable) { false }
+            // v3.0.11：复用成员方法 pathExists（/sdcard → /data/media/0 映射），消除重复实现。
             val mainDisk = if (cfg.bootDisk.isNotBlank()) cfg.bootDisk else cfg.systemDisk
             when {
                 mainDisk.isBlank() -> BootLaunchState.fail("未选择安装盘/系统盘")
-                !exists(mainDisk) -> BootLaunchState.fail("镜像文件不存在或已移动")
-                cfg.cdRom.isNotBlank() && !exists(cfg.cdRom) -> BootLaunchState.fail("安装光盘 ISO 不存在或已移动")
+                !pathExists(mainDisk) -> BootLaunchState.fail("安装盘文件不存在或已移动")
+                cfg.cdRom.isNotBlank() && !pathExists(cfg.cdRom) -> BootLaunchState.fail("安装光盘 ISO 不存在或已移动")
                 else -> {
                     val (tok, tmsg) = GunyahManager.ensureToolchain(this)
                     if (!tok) BootLaunchState.fail("工具链不齐 → $tmsg")
