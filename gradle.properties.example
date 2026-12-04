@@ -1,0 +1,11 @@
+org.gradle.jvmargs=-Xmx1280m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+android.checkReleaseBuilds=false
+org.gradle.workers.max=2
+
+# 签名配置：复制本文件为 gradle.properties，填入自己的签名信息。
+# 签名私钥放在 keystore/release.jks（该文件已被 .gitignore 排除）。
+RELEASE_KEY_ALIAS=release
+RELEASE_STORE_PASSWORD=your_store_password
+RELEASE_KEY_PASSWORD=your_key_password
