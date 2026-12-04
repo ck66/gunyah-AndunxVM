@@ -111,13 +111,15 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         private const val TP_RIGHT_LONG_MS = 620L    // 按住不动超过它且未滑动 → 右键单击（弹出上下文菜单）
         private const val TP_WHEEL_STEP_DP = 20f     // 双指每滑动这么多 dp 发一格滚轮
         // v4.0：GRUB/安装引导界面专用手势（无需调出键盘）
-        private const val TP_ENTER_LONG_MS = 2000L   // 任意处单指长按 2 秒 → 回车（右键改由三指轻点）
-        private const val TP_FLING_DP = 56f          // 单指快速垂直滑动超过它 → ↑/↓ 方向键
-        private const val TP_FLING_MS = 600L         // 滑动时长上限，超过算慢速移动光标
-        // v4.2：引导手势隔离——进显示器后 3 分钟兜底关闭引导手势（正常由「回车确认」触发关闭）
-        private const val GRUB_GESTURE_TIMEOUT_MS = 180_000L
-        private const val SP_GRUB_GESTURE = "grub_gesture_on"      // 引导手势开关（持久化，recreate 不重置）
-        private const val SP_GRUB_DEADLINE = "grub_gesture_deadline"
+        // v3.0.7：提升灵敏度——回车 2 秒→1.1 秒、滑动 56dp→30dp、600ms→900ms，跟手不迟钝。
+        private const val TP_ENTER_LONG_MS = 1100L   // 任意处单指长按 1.1 秒 → 回车（右键改由三指轻点）
+        private const val TP_FLING_DP = 30f          // 单指快速垂直滑动超过它 → ↑/↓ 方向键
+        private const val TP_FLING_MS = 900L         // 滑动时长上限，超过算慢速移动光标
+        // v3.0.8：引导手势自动离开引导检测。GRUB/安装引导只用方向键+回车，
+        // 桌面专属操作（滚轮/拖动/右键/输入法）在引导阶段毫无意义——一旦出现即判定已进系统，
+        // 累计到阈值自动关闭引导手势；方向键/回车属 GRUB 操作会清零计数，避免误关。
+        private const val GRUB_EXIT_OPS = 2                // 桌面操作累计到它 → 自动关引导手势
+        private const val SP_GRUB_GESTURE = "grub_gesture_on"
         private val TP_GAINS = floatArrayOf(0.7f, 1.0f, 1.6f)  // 长按「模式」循环：慢/中/快
         // v2.0.18：键盘入口贴边收纳。0=浮球，1/2/3/4=贴左/右/上/下边缘的透明细杠条。
         private const val SP_DOCK_EDGE = "dock_edge"
@@ -245,12 +247,10 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
     private var tpEnterFired = false
     private var tpFlingAccumY = 0f
     private var tpFlingAccumX = 0f
-    // v4.2：引导阶段手势隔离。引导手势（↑↓滑 / 长按回车）只在 GRUB/UEFI 阶段生效，
-    // 进入系统/图形安装后若仍生效会干扰正常触摸板操作。默认开（冷启动进 GRUB），
-    // 回车确认后自动关，超时兜底，键盘工具条可手动切换。
+    // 引导阶段手势（↑↓滑 / 长按回车）供 GRUB/UEFI/安装引导使用，全程静默无提示。
+    // v3.0.9：开机自动开、检测进系统自动关，无手动开关入口、无任何 Toast 浮标。
     @Volatile private var grubGestureActive = true
-    private var grubGestureDeadline = 0L
-    private var grubGestureBtn: TextView? = null
+    private var grubDesktopOps = 0   // 桌面专属操作计数（到 GRUB_EXIT_OPS → 自动关引导手势）
     // v3.2：绝对指针（直接点按）模式的单指长按右键状态
     private var absLongPress: Runnable? = null
     private var absDownX = 0; private var absDownY = 0
@@ -321,14 +321,10 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         loadInputMode()
         loadEntry()
         loadKbOffsetAndLock()
-        // v4.2：引导手势状态持久化——首次安装系统时默认开启（要操作 GRUB）；
-        // 用户回车确认进系统后关闭并记住，旋屏/主题切换 recreate 不再把它错误地重新打开。
+        // v3.0.7：引导手势纯手动开关，状态持久化；旋屏/主题切换 recreate 不丢失用户选择。
+        // 不再有任何基于时间的自动关闭，录屏/久留多久回来手势都还在。
         val gsp = getSharedPreferences("native_disp", Context.MODE_PRIVATE)
         grubGestureActive = gsp.getBoolean(SP_GRUB_GESTURE, true)
-        grubGestureDeadline = gsp.getLong(SP_GRUB_DEADLINE, 0L)
-        if (grubGestureActive && grubGestureDeadline <= 0L) {
-            grubGestureDeadline = System.currentTimeMillis() + GRUB_GESTURE_TIMEOUT_MS
-        }
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -966,7 +962,7 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                             edgeWakeFired = true
                             wakeKeyboardPanel()
                             ClickHaptic.tick(this@VmDisplayActivity, 25, 120)
-                            Toast.makeText(this@VmDisplayActivity, "键盘已唤醒", Toast.LENGTH_SHORT).show()
+                            // v3.0.9：不再弹「键盘已唤醒」提示（用户要求去掉这些提示）
                         }
                     }
                     edgeWakeRunnable = r
@@ -1266,9 +1262,9 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                         if (tpDragging) { buttonDown(false); tpDragging = false }
                         tpEnterFired = true
                         tapKey(KeyCodeMapper.KEY_ENTER.toShort())
-                        // 回车确认了 GRUB 启动项 → 即将进系统，自动关闭引导手势，
-                        // 之后正常触摸板操作不再被 ↑↓/回车手势干扰（重装系统可从工具条再开）。
-                        setGrubGesture(false, toast = true)
+                        noteGrubOp()   // v3.0.8：回车是 GRUB 操作，清零桌面计数（仍在引导界面）
+                        // v3.0.8：回车不再直接关手势（GRUB 常有二级菜单/回滚）；
+                        // 改用后续桌面专属操作判定「已离开引导」再自动关。
                     }
                 }
                 tpEnterPress = erp
@@ -1323,11 +1319,13 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                     while (kotlin.math.abs(tpWheelAccY) >= step) {
                         val v = if (tpWheelAccY > 0) 1 else -1
                         wheel(0, v)
+                        noteDesktopOp()   // v3.0.8：滚轮 = 桌面操作，累计判定离开引导
                         tpWheelAccY -= (if (tpWheelAccY > 0) 1f else -1f) * step
                     }
                     while (kotlin.math.abs(tpWheelAccX) >= step) {
                         val h = if (tpWheelAccX > 0) 1 else -1
                         wheel(h, 0)
+                        noteDesktopOp()   // v3.0.8：滚轮 = 桌面操作，累计判定离开引导
                         tpWheelAccX -= (if (tpWheelAccX > 0) 1f else -1f) * step
                     }
                 } else if (!tpTwoFinger && e.pointerCount == 1) {
@@ -1398,13 +1396,15 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                     kotlin.math.abs(flingDy) > kotlin.math.abs(flingDx) * 1.6f) {
                     val code = if (flingDy < 0) KeyCodeMapper.KEY_UP else KeyCodeMapper.KEY_DOWN
                     tapKey(code.toShort())
-                    Toast.makeText(this@VmDisplayActivity, if (flingDy < 0) "↑" else "↓", Toast.LENGTH_SHORT).show()
-                    tpMoved = true   // 吞掉本次 UP，避免再当轻点
+                    noteGrubOp()   // v3.0.8：↑↓ 是 GRUB 选项目，清零桌面计数（仍在引导界面）
+                    tpMoved = true   // 吞掉本次 UP，避免再当轻点（v3.0.9：不再弹 ↑/↓ 提示浮标）
                 } else if (tpThreeFinger && !tpThreeMoved && now - tpThreeDownTime < TP_TAP_TIMEOUT_MS) {
                     click(true)                  // 三指几乎同时抬起 = 右键
+                    noteDesktopOp()              // v3.0.8：右键 = 桌面操作
                 } else if (tpTwoFinger && !tpTwoTapDone &&
                     !tpTwoMoved && now - tpTwoDownTime < TP_TAP_TIMEOUT_MS) {
                     wakeIme()                    // 两指几乎同时抬起 = 唤醒输入法
+                    noteDesktopOp()              // v3.0.8：输入法 = 桌面操作
                     tpTwoTapDone = true
                 }
                 if (tpDragging) {
@@ -1424,39 +1424,31 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
     }
 
     // ---------------- v4.2 引导阶段手势隔离 ----------------
-    /** 引导手势当前是否生效：主动关闭 / 超时兜底都会关掉。 */
-    private fun grubGestureMode(): Boolean {
-        if (!grubGestureActive) return false
-        if (System.currentTimeMillis() > grubGestureDeadline) {
-            // 冷启动后长时间没确认启动项，判定已进入系统，静默关闭引导手势（并记住）
-            setGrubGesture(false, toast = false)
-            return false
-        }
-        return true
+    /** v3.0.7：引导手势是否生效。v3.0.8：不再超时自动关，改由桌面操作自动判定离开引导。 */
+    private fun grubGestureMode(): Boolean = grubGestureActive
+
+    /**
+     * v3.0.8：记录一次「桌面专属操作」（滚轮/拖动/右键/输入法）——这些在 GRUB 引导界面
+     * 毫无意义，出现即说明已进系统。累计到阈值自动关闭引导手势，无需用户手动切。
+     */
+    private fun noteDesktopOp() {
+        if (!grubGestureActive) return
+        grubDesktopOps++
+        if (grubDesktopOps >= GRUB_EXIT_OPS) setGrubGesture(false, toast = true, autoLeft = true)
     }
 
-    /** 开/关引导手势；toast=true 时给出提示。状态持久化，recreate 不丢失。 */
-    private fun setGrubGesture(on: Boolean, toast: Boolean) {
+    /** v3.0.8：GRUB 专属操作（↑↓ / 回车）——清零桌面计数，说明用户仍在引导界面操作。 */
+    private fun noteGrubOp() { grubDesktopOps = 0 }
+
+    /** v3.0.9：开/关引导手势——全程静默，不再弹任何提示；开关状态持久化，recreate 不丢失。
+     *  开启时清零桌面计数。toast/autoLeft 参数保留仅为兼容调用点，已不再产生任何 Toast。 */
+    private fun setGrubGesture(on: Boolean, toast: Boolean = false, autoLeft: Boolean = false) {
         grubGestureActive = on
-        if (on) grubGestureDeadline = System.currentTimeMillis() + GRUB_GESTURE_TIMEOUT_MS
+        if (on) grubDesktopOps = 0
         getSharedPreferences("native_disp", Context.MODE_PRIVATE).edit()
             .putBoolean(SP_GRUB_GESTURE, on)
-            .putLong(SP_GRUB_DEADLINE, grubGestureDeadline)
             .apply()
-        grubGestureBtn?.text = grubGestureLabel()
-        if (toast) {
-            Toast.makeText(
-                this,
-                if (on) "引导手势已开：上下滑选项目 · 长按 2 秒回车" else "引导手势已关 · 已进系统，正常触摸操作",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
     }
-
-    private fun toggleGrubGesture() = setGrubGesture(!grubGestureActive, toast = true)
-
-    private fun grubGestureLabel(): String =
-        if (grubGestureActive) "引导✓" else "引导✗"
 
     /**
      * v2.0.25 软件鼠标箭头；v2.0.26 整体缩小并支持三档大小。
@@ -2356,13 +2348,8 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         }
         lockBtn = lb
         bar.addView(lb)
-        // v4.2：引导手势开关——↑↓滑 / 长按回车只在 GRUB/UEFI 阶段生效。
-        // 冷启动默认开，回车确认后自动关，也可手动切换（重装系统重新进 GRUB 时用）。
-        val gb = this@VmDisplayActivity.barButton(this@VmDisplayActivity.grubGestureLabel(), 1.0f) {
-            this@VmDisplayActivity.toggleGrubGesture()
-        }
-        this@VmDisplayActivity.grubGestureBtn = gb
-        bar.addView(gb)
+        // v3.0.9：引导手势已全自动（开机自动开、检测进系统自动关），按用户要求
+        // 移除「引导✓/✗」手动开关入口，工具条不再显示，grubGestureBtn 保持 null。
         // v2.0.27 软件光标开关：默认关（桌面系统自带指针），点按开/关并按盘记忆。
         val cb = this@VmDisplayActivity.barButton(this@VmDisplayActivity.cursorLabel(), 0.9f) {
             this@VmDisplayActivity.toggleCursor()
@@ -2646,11 +2633,20 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun applySoftLock() {
-        // 1) root 写 lock_task_packages 白名单：非 owner 也能免「固定此应用?」确认框直接进入。
-        //    v1.5.1 实测有效，这是 startLockTask 能静默生效的关键。
+    /** v3.0.10：把本包写入 lock-task 白名单，使 startLockTask 静默生效、不弹「应用已固定 / 知道了」系统框。
+     *  两条进入锁的路径（默认 syncSoftLock / 手动 applySoftLock）都必须在 startLockTask 之前调用它。
+     *  device owner 就绪时用 dpm.setLockTaskPackages（最可靠）；否则 root 写 secure setting 兜底。 */
+    private fun ensureLockWhitelist() {
+        val pkg = packageName
+        if (ownerReady) {
+            runCatching {
+                val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? android.app.admin.DevicePolicyManager
+                val admin = android.content.ComponentName(this, com.gunyah.andnuxvm.core.DeviceOwnerReceiver::class.java)
+                dpm?.setLockTaskPackages(admin, arrayOf(pkg))
+                Log.i(TAG, "lock-task whitelist via dpm (device owner)")
+            }
+        }
         runCatching {
-            val pkg = packageName
             val r = com.gunyah.andnuxvm.core.RootShell.exec(
                 "cur=\$(settings get secure lock_task_packages 2>/dev/null)\n" +
                     "case \"\$cur\" in\n" +
@@ -2658,10 +2654,16 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
                     "  null|'') settings put secure lock_task_packages \"$pkg\" ;;\n" +
                     "  *) settings put secure lock_task_packages \"\$cur,$pkg\" ;;\n" +
                     "esac", timeoutMs = 8000)
-            Log.i(TAG, "lock-task whitelist rc=${r.code}")
+            Log.i(TAG, "lock-task whitelist secure rc=${r.code}")
         }
-        // 2) 【根治底部任务栏点不到】强制拿到 device owner + 隐藏系统 UI。详见 ensureDeviceOwner()。
+    }
+
+    private fun applySoftLock() {
+        // 1) 【根治底部任务栏点不到】强制拿到 device owner + 隐藏系统 UI。详见 ensureDeviceOwner()。
+        //    必须先拿 owner，ensureLockWhitelist 才能走 dpm 通道写白名单。
         ensureDeviceOwner()
+        // 2) root + dpm 双通道写 lock_task_packages 白名单 → 免「应用已固定」确认框。
+        ensureLockWhitelist()
         // 3) 软件锁措施（手势排除区已缩小，见 applyLockExclusion）
         runCatching { applyImmersive() }
         applyLockExclusion()
@@ -2709,6 +2711,8 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
         // v1.5.4：默认进入显示器走的就是这里（applyLockState→syncSoftLock），必须在此
         // 确保 device owner + 隐藏底部导航条，否则任务栏仍被 SYSTEM_UI 导航条盖住点不到。
         ensureDeviceOwner()
+        // v3.0.10：默认进入路径此前漏写白名单 → startLockTask 弹「应用已固定」框。补上。
+        ensureLockWhitelist()
         applyLockExclusion()
         // v1.5.3：与 applySoftLock 一致，无条件补锁，不依赖 device owner
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -3236,10 +3240,29 @@ class VmDisplayActivity : BaseActivity(), SurfaceHolder.Callback {
     private fun reloadInputChain() {
         runCatching {
             InputServiceClient.ensureListening(this)   // 新进程：重新 bind 到 daemon 服务
-            InputServiceClient.reload()                // 老进程：补一次 ensureInputListening
+            InputServiceClient.reload()                // 老进程：补一次 ensureInputListening / 断连重 bind
             NativeInputBridge.restart()                // 重启写线程、清空残留半截手势
             tpInit = false                             // 触摸板光标重新与 guest 对齐
             Log.i(TAG, "input chain reloaded on resume")
+
+            // v3.0.5：重载后等 daemon 重新建好 4 路 listener，再校验通道是否真的 ready。
+            // 若仍有通道未连（bind 慢/并发窗口），延迟补一次，确保「重新进入」后键鼠一定能用。
+            ui.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                val ready = NativeInputBridge.channelsReady
+                if (ready.any { !it }) {
+                    Log.w(TAG, "input channels not all ready after reload, retry: ${ready.joinToString()}")
+                    InputServiceClient.reload()
+                    InputServiceClient.ensureListening(this@VmDisplayActivity)
+                    NativeInputBridge.restart()
+                    tpInit = false
+                    ui.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            Log.i(TAG, "input channels after retry: ${NativeInputBridge.channelsReady.joinToString()}")
+                        }
+                    }, 1200)
+                }
+            }, 1500)
         }.onFailure { Log.w(TAG, "reloadInputChain failed", it) }
     }
 

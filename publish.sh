@@ -11,8 +11,8 @@ if [ -z "$TOKEN" ]; then
 fi
 
 REPO="hetianming/gunyah-AndunxVM"
-TAG="v3.0.2"
-APK="releases/AndnuxVM-v3.0.2.apk"
+TAG="v3.0.10"
+APK="releases/AndnuxVM-v3.0.10.apk"
 cd "$(dirname "$0")"
 
 echo "==> 1/3 推送源码到 $REPO (main)"
@@ -24,7 +24,7 @@ git remote set-url origin "https://github.com/${REPO}.git"
 echo "==> 2/3 创建 Release $TAG"
 REL=$(curl -s -X POST -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/${REPO}/releases" \
-  -d "{\"tag_name\":\"${TAG}\",\"name\":\"AndnuxVM ${TAG}\",\"body\":\"AndnuxVM ${TAG} — 高通 Gunyah + crosvm 运行 Linux ARM64。详见 README。\",\"draft\":false,\"prerelease\":false}")
+  -d "{\"tag_name\":\"${TAG}\",\"name\":\"AndnuxVM ${TAG}\",\"body\":\"AndnuxVM ${TAG}\\n\\n更新：\\n- 屏幕固定改静默进入，不再弹「应用已固定 / 知道了」系统提示框\\n- 引导手势全自动（开机自动开、检测进系统自动关），全程无提示、无手动开关入口\\n- 大页池内核模块真正安装到 /data/adb/modules，圈内引导设置池并重启\\n- 停止虚拟机二次确认弹窗主题化，防录屏灵动岛误触\\n\\n高通 Gunyah + crosvm 运行 Linux ARM64，详见 README。\",\"draft\":false,\"prerelease\":false}")
 UPLOAD_URL=$(echo "$REL" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('upload_url','').split('{')[0])" 2>/dev/null)
 if [ -z "$UPLOAD_URL" ]; then
   echo "创建 Release 失败: $(echo "$REL" | head -c 300)"

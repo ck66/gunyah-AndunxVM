@@ -29,6 +29,8 @@ class ToolchainService : Service() {
         const val ACTION_STATE = "com.gunyah.andnuxvm.toolchain.STATE"
         const val CHANNEL_ID = "linux_toolchain"
         const val NOTIF_ID = 20240703
+        /** v3.0.7：工具链已就绪、只缺大页模块时置 true，跳过重复下载工具链，直接装模块。 */
+        const val EXTRA_SKIP_TOOLCHAIN = "skip_toolchain"
 
         @Volatile var running = false
         @Volatile var percent = 0
@@ -36,21 +38,36 @@ class ToolchainService : Service() {
         @Volatile var ok = false
         @Volatile var needReboot = false   // 首次装模块(/data/adb/modules，Magisk/KernelSU/APatch 通用) → 需重启；已存在 → 免重启
 
-        /** 工具链不完整时启动带通知的下载；已是最新则不启动。 */
+        /**
+         * v3.0.7：工具链不完整 **或** 大页池模块未装到 /data/adb/modules 时，启动带通知的补齐流程。
+         * 旧版只看工具链，导致「工具链齐了但大页模块从没装过」——界面提示重启，重启后模块依然不在。
+         */
         fun startIfNeeded(ctx: Context) {
             if (running) return
-            if (runCatching { GunyahManager.checkToolchain(ctx).ok }.getOrDefault(false)) {
-                // 已就绪：仅静默补加载内核模块
+            val toolOk = runCatching { GunyahManager.checkToolchain(ctx).ok }.getOrDefault(false)
+            val moduleOk = runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)
+            if (toolOk && moduleOk) {
+                // 全部就绪：仅静默补加载内核模块
                 Thread { runCatching { GunyahManager.autoLoadModules(ctx) } }.start()
                 return
             }
-            val i = Intent(ctx, ToolchainService::class.java).apply { action = ACTION_START }
+            val i = Intent(ctx, ToolchainService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_SKIP_TOOLCHAIN, toolOk)
+            }
             try {
                 if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
             } catch (t: Throwable) {
                 // 后台启动前台服务受限时回退静默下载，保证仍能补齐
                 Log.w(TAG, "前台启动受限，回退静默下载: ${t.message}")
-                Thread { runCatching { GunyahManager.ensureToolchain(ctx) } }.start()
+                Thread {
+                    runCatching { GunyahManager.ensureToolchain(ctx) }
+                    if (!runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)) {
+                        runCatching {
+                            GunyahManager.installHpModule(ctx, onState = {}, onProgress = { _, _ -> })
+                        }
+                    }
+                }.start()
             }
         }
     }
@@ -69,37 +86,74 @@ class ToolchainService : Service() {
         running = true; percent = 0; ok = false; msg = "正在准备下载工具链…"
         acquireWakeLock()
         startForegroundCompat()
-        Thread { doDownload() }.apply { isDaemon = false; name = "toolchain-dl" }.start()
+        val skipToolchain = intent.getBooleanExtra(EXTRA_SKIP_TOOLCHAIN, false)
+        Thread { doDownload(skipToolchain) }.apply { isDaemon = false; name = "toolchain-dl" }.start()
         return START_NOT_STICKY
     }
 
-    private fun doDownload() {
+    private fun doDownload(skipToolchain: Boolean) {
+        // v3.0.7：工具链已齐、只缺大页模块时不重复下载工具链，直接走模块安装。
         try {
             broadcast(); updateNotification()
-            val (success, result) = GunyahManager.downloadAndExtract(
-                this,
-                onProgress = { done, total ->
-                    if (total > 0) percent = (done * 100 / total).toInt().coerceIn(0, 100)
-                    msg = if (total > 0) "$percent% · ${done / 1024 / 1024}/${total / 1024 / 1024}MB"
-                          else "已下载 ${done / 1024 / 1024}MB"
-                    broadcast(); updateNotification()
-                },
-                onState = { s ->
-                    msg = s
-                    broadcast(); updateNotification()
-                },
-            )
+            var success = true
+            var result = ""
+            if (skipToolchain) {
+                msg = "工具链已就绪，正在安装大页池内核模块…"
+            } else {
+                val r = GunyahManager.downloadAndExtract(
+                    this,
+                    onProgress = { done, total ->
+                        if (total > 0) percent = (done * 100 / total).toInt().coerceIn(0, 100)
+                        msg = if (total > 0) "$percent% · ${done / 1024 / 1024}/${total / 1024 / 1024}MB"
+                              else "已下载 ${done / 1024 / 1024}MB"
+                        broadcast(); updateNotification()
+                    },
+                    onState = { s ->
+                        msg = s
+                        broadcast(); updateNotification()
+                    },
+                )
+                success = r.first; result = r.second
+            }
             ok = success
             if (success) {
                 percent = 100; msg = "工具链就绪，正在加载内核模块…"
                 broadcast(); updateNotification()
                 val loaded = runCatching { GunyahManager.autoLoadModules(this) }.getOrDefault(emptyList())
-                msg = "工具链与内核模块已就绪"
                 Log.i(TAG, "模块加载: ${loaded.joinToString()}")
-                // 只有首次装大页模块才需要重启：/data/adb/modules（Magisk/KernelSU/APatch 共用目录）
-                // 下还没有该模块才提示重启；若模块已存在则不提示，避免每次更新工具链都弹。
-                val moduleWasAbsent = !runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)
-                needReboot = moduleWasAbsent
+
+                // ★ v3.0.7 核心修复：工具链就绪后**真正安装**大页池模块到 /data/adb/modules。
+                // 旧版只调用 hpModuleInstalled() 判断「在不在」，不在就提示重启，
+                // 但从未调用 installHpModule() → 重启后模块依然不在，用户以为装好了。
+                val moduleAbsentBefore = !runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)
+                if (moduleAbsentBefore) {
+                    msg = "正在安装大页池内核模块到 /data/adb/modules…"
+                    broadcast(); updateNotification()
+                    val (modOk, modMsg) = GunyahManager.installHpModule(
+                        this,
+                        onState = { s ->
+                            msg = s
+                            broadcast(); updateNotification()
+                        },
+                        onProgress = { done, total ->
+                            msg = if (total > 0)
+                                "大页模块 ${done / 1024 / 1024}/${total / 1024 / 1024}MB"
+                            else "大页模块 已下载 ${done / 1024 / 1024}MB"
+                            broadcast(); updateNotification()
+                        },
+                    )
+                    Log.i(TAG, "大页池模块安装: ok=$modOk msg=$modMsg")
+                    if (!modOk) {
+                        msg = "工具链已就绪；大页模块安装失败：$modMsg"
+                        broadcast(); updateNotification()
+                    }
+                }
+                // 只有「本次确实新装成功」才提示重启；模块本来就在、或安装失败都不误导。
+                val moduleAbsentAfter = !runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)
+                needReboot = moduleAbsentBefore && !moduleAbsentAfter
+                msg = if (needReboot) "大页池模块已装到 /data/adb/modules，需重启手机生效"
+                      else "工具链与内核模块已就绪"
+                broadcast(); updateNotification()
                 runCatching {
                     getSharedPreferences("andnuxvm_vm", Context.MODE_PRIVATE)
                         .edit().putBoolean("need_reboot_after_module", needReboot).apply()

@@ -2739,7 +2739,7 @@ if [ "@DNATIVE_ACTIVE" = "1" ]; then
     _nok=0
     for _i in $(seq 1 10); do
         _nok=0
-        for _p in 7788 7789 7790 7791; do [ -S "/data/local/tmp/gyah_input_@D{_p}.sock" ] && _nok=@D((_nok+1)); done
+        for _p in 7782 7783 7784 7785; do [ -S "/data/local/tmp/andnux_input_@D{_p}.sock" ] && _nok=@D((_nok+1)); done
         [ "@D_nok" -eq 4 ] && break
         sleep 0.5
     done
@@ -2781,7 +2781,7 @@ trap 'on_exit' EXIT INT TERM
 # ---------- 5.1 原生显示输入桥就绪校验 + 自动兜底 (v2.0.10) ----------
 # 4.6 判过 crosvm 能力、4.7 确认过 root 服务托管的 4 个 unix socket 都在。
 # 万一没就绪（root 服务没连上），切回 VNC 并补起 VNC 单路平板触摸桥。
-# 注意：绝不能 rm gyah_input_*.sock —— 那是 root 服务持有的 listen socket 路径，
+# 注意：绝不能 rm andnux_input_*.sock —— 那是 root 服务持有的 listen socket 路径，
 # 删了文件但 fd 还在，root 服务的 ensureListening 幂等会以为「已监听」不再 bind，
 # 下次切回原生显示时这 4 路就永久连不上了。让它留着空转即可（VNC 后端不连它们）。
 if [ "@DNATIVE_ACTIVE" = "1" ] && [ "@DNATIVE_INPUT_OK" != "1" ]; then
@@ -3040,8 +3040,9 @@ ${cfg.extraDisks.mapIndexed { i, d ->
     # width/height 用宿主分辨率（autoRes），触摸 1:1，不需要换算。
     if [ "@DNATIVE_ACTIVE" = "1" ] && [ "@DANDROID_INPUT" = "1" ] && have_flag input; then
         # 注意 C="@DC ..." 是「追加」不是覆盖（@D 前缀会还原成 shell 的 C 变量），四行叠出四路设备。
-        C="@DC --input multi-touch[path=/data/local/tmp/gyah_input_7788.sock,width=${rw},height=${rh}]"
-        C="@DC --input keyboard[path=/data/local/tmp/gyah_input_7789.sock]"
+        # v3.0.5：AndnuxVM 独立 socket 组(7782~7785)，与 Gunyah(7788~7791)隔离，重进不再串线。
+        C="@DC --input multi-touch[path=/data/local/tmp/andnux_input_7782.sock,width=${rw},height=${rh}]"
+        C="@DC --input keyboard[path=/data/local/tmp/andnux_input_7783.sock]"
         # v2.0.14: 7790 由相对 mouse 换成 absolute-mouse（qemu usb-tablet profile）。
         # crosvm 源码 sys/linux.rs:250 明确：原生显示(NATIVELY exported screen)下 DroidVM
         # 官方 APP 用的就是 `--input absolute-mouse[...] fed over a daemon socket`，与 VNC
@@ -3050,13 +3051,13 @@ ${cfg.extraDisks.mapIndexed { i, d ->
         # 「自带键盘能用、其他一无用处」的根因。绝对指针是 UEFI/安装器/X11/Wayland 全认的。
         # 显式 width/height = ${rw}x${rh} 让设备 ABS 范围与 APP 坐标基准严格一致，防 clamp。
         if [ "@DABS_MOUSE" = "1" ]; then
-            C="@DC --input absolute-mouse[path=/data/local/tmp/gyah_input_7790.sock,width=${rw},height=${rh}]"
-            echo "[*] 输入: 四通道已接入 (触摸 ${rw}x${rh}; 7790=usb-tablet 绝对指针)" >&2
+            C="@DC --input absolute-mouse[path=/data/local/tmp/andnux_input_7784.sock,width=${rw},height=${rh}]"
+            echo "[*] 输入: 四通道已接入 (触摸 ${rw}x${rh}; 7784=usb-tablet 绝对指针)" >&2
         else
-            C="@DC --input mouse[path=/data/local/tmp/gyah_input_7790.sock]"
-            echo "[!] 此 crosvm 无 absolute-mouse 子类型, 7790 回退相对 mouse (APP 自动改发相对事件)" >&2
+            C="@DC --input mouse[path=/data/local/tmp/andnux_input_7784.sock]"
+            echo "[!] 此 crosvm 无 absolute-mouse 子类型, 7784 回退相对 mouse (APP 自动改发相对事件)" >&2
         fi
-        C="@DC --input switches[path=/data/local/tmp/gyah_input_7791.sock]"
+        C="@DC --input switches[path=/data/local/tmp/andnux_input_7785.sock]"
         # v2.0.37：MMIO（Darwin/XNU, iOS 启动盘）没有 PCI 宿主驱动，这 4 路输入必须一起
         # 挂到 virtio-mmio，否则原生显示有画面但触摸/键盘/鼠标全废（死局）。
         # --virtio-mmio-input 是全局开关（cmdline.rs 的 argh switch），会把上面所有
@@ -3484,9 +3485,9 @@ try_start() {
     if [ "@DNATIVE_ACTIVE" = "1" ]; then
         echo "[*] ---- 输入链路 (root 服务 AIDL 直写, 无 touchd/TCP 桥) ----"
         _dgin=0
-        for _dgp in 7788 7789 7790 7791; do
-            _case=触摸; [ "@D{_dgp}" = "7789" ] && _case=键盘; [ "@D{_dgp}" = "7790" ] && _case=鼠标; [ "@D{_dgp}" = "7791" ] && _case=开关
-            if [ -S "/data/local/tmp/gyah_input_@D{_dgp}.sock" ]; then
+        for _dgp in 7782 7783 7784 7785; do
+            _case=触摸; [ "@D{_dgp}" = "7783" ] && _case=键盘; [ "@D{_dgp}" = "7784" ] && _case=鼠标; [ "@D{_dgp}" = "7785" ] && _case=开关
+            if [ -S "/data/local/tmp/andnux_input_@D{_dgp}.sock" ]; then
                 echo "    [@D_dgp] @D_case: 托管 socket ✓"
                 _dgin=@D((_dgin+1))
             else
@@ -4327,6 +4328,18 @@ done
             total > 0 && total < 14000 -> 2560  // 小内存保守 5GB，避免低于下限
             else -> 2560             // 读不到：默认 5GB（原行为）
         }
+    }
+
+    /**
+     * v3.0.7：模块已装且已加载，但 settings.prop 池容量低于目标档位（如 5G=2560 页）。
+     * 用于主界面环形圈引导「设置池 + 重启」——旧版装完模块只提示重启，
+     * 用户手动刷模块/换机后 settings.prop 仍是默认小池，导致大页不足却无人提示。
+     */
+    fun poolSetupPending(): Boolean {
+        if (!hpModuleInstalled()) return false
+        val s = readHpSettings()
+        val cur = (s["pool_want"] ?: s["pool_target"]).orEmpty().toIntOrNull() ?: 0
+        return cur < poolTargetPagesByRam()
     }
 
     /** v1.9.92：当前机型推荐池档位文案，用于引导页显示。 */

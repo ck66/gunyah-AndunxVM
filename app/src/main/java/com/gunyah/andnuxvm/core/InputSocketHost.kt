@@ -41,11 +41,14 @@ object InputSocketHost {
     const val CH_SWITCHES = 3
     const val CHANNEL_COUNT = 4
 
+    // v3.0.5：与 GunyahLauncher(Win 模式) 彻底隔离——两者若共用同一组 socket，
+    // 重装/重进时 daemon 会把输入写进对方的 crosvm peer，表现为「重新进入键鼠失灵」。
+    // AndnuxVM 独立用 77 82~85 这组，避免与 Gunyah 的 7788~7791 冲突。
     private val PATHS = arrayOf(
-        "/data/local/tmp/gyah_input_7788.sock",   // multi-touch
-        "/data/local/tmp/gyah_input_7789.sock",   // keyboard
-        "/data/local/tmp/gyah_input_7790.sock",   // mouse
-        "/data/local/tmp/gyah_input_7791.sock",   // switches
+        "/data/local/tmp/andnux_input_7782.sock",   // multi-touch
+        "/data/local/tmp/andnux_input_7783.sock",   // keyboard
+        "/data/local/tmp/andnux_input_7784.sock",   // mouse
+        "/data/local/tmp/andnux_input_7785.sock",   // switches
     )
 
     private fun fileSystemAddr(path: String): SocketAddress {
@@ -60,6 +63,7 @@ object InputSocketHost {
 
     private class Channel {
         var serverFd: FileDescriptor? = null
+        var path: String = ""     // v3.0.5：记录本 channel 实际监听的路径，升级换路径时用于自愈重建
         val lock = Any()
         val peers = ArrayList<Peer>()
         @Volatile var connectCount = 0
@@ -83,11 +87,24 @@ object InputSocketHost {
     /** 幂等：4 路 listener 建好并启动 poll 线程。必须在 crosvm 启动前调用。 */
     @Synchronized
     fun ensureListening() {
-        if (channels.all { it.serverFd != null }) return
+        if ((0 until CHANNEL_COUNT).all { ch -> channels[ch].serverFd != null && channels[ch].path == PATHS[ch] }) return
         for (ch in 0 until CHANNEL_COUNT) {
             val c = channels[ch]
-            if (c.serverFd != null) continue
             val path = PATHS[ch]
+            // v3.0.5 自愈：daemon 常驻进程可能跨版本复用，旧实例仍按旧路径监听。
+            // 若已监听但路径不是当前 PATHS（升级换了 socket 名），先拆掉旧 server/peer 再重建，
+            // 否则新启动脚本连新路径、daemon 却守着旧路径，重进显示器必然键鼠失灵。
+            if (c.serverFd != null) {
+                if (c.path == path) continue   // 路径一致，无需动
+                Log.w(TAG, "socket path changed (${c.path} -> $path), rebuilding ch=$ch")
+                synchronized(c.lock) {
+                    c.peers.forEach { runCatching { Os.close(it.fd) } }
+                    c.peers.clear()
+                }
+                c.serverFd?.let { runCatching { Os.close(it) } }
+                c.serverFd = null
+                runCatching { File(c.path).delete() }
+            }
             try {
                 File(path).delete()   // 仅清残留文件；已有活 peer 时本函数会提前 return，不会走到这
                 val fd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0)
@@ -96,6 +113,7 @@ object InputSocketHost {
                 Os.chmod(path, 0b111_111_111)
                 setNonBlocking(fd)
                 c.serverFd = fd
+                c.path = path
                 startIoThread(ch)
                 Log.i(TAG, "listening: $path")
             } catch (e: Exception) {
@@ -103,6 +121,7 @@ object InputSocketHost {
             }
         }
     }
+
 
     private fun startIoThread(ch: Int) {
         val c = channels[ch]
@@ -258,6 +277,7 @@ object InputSocketHost {
             }
             c.serverFd?.let { runCatching { Os.close(it) } }
             c.serverFd = null
+            c.path = ""
             runCatching { File(PATHS[ch]).delete() }
         }
     }

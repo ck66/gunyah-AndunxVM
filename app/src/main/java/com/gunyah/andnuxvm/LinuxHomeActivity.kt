@@ -64,7 +64,8 @@ class LinuxHomeActivity : BaseActivity() {
     private var distroDialog: AlertDialog? = null
 
     // 状态：idle / toolchain_dl / need_reboot / unsupported / downloading / ready / starting / running / dl_failed
-    private enum class Phase { IDLE, TOOLCHAIN_DL, NEED_REBOOT, UNSUPPORTED, DOWNLOADING, READY, STARTING, RUNNING, DL_FAILED }
+    // POOL_SETUP：模块已装但大页池容量未达目标（如 5G），圈内引导「设置 + 重启」
+    private enum class Phase { IDLE, TOOLCHAIN_DL, NEED_REBOOT, POOL_SETUP, UNSUPPORTED, DOWNLOADING, READY, STARTING, RUNNING, DL_FAILED }
     private var phase = Phase.IDLE
     private var current: LinuxDistros.Distro? = null
     private var deviceSupported = true   // 是否高通/Gunyah 设备（冷启动检测）
@@ -213,16 +214,31 @@ class LinuxHomeActivity : BaseActivity() {
             // 设备支持检测：Gunyah 仅高通骁龙平台具备
             val soc = runCatching { GunyahManager.socInfo() }.getOrDefault("")
             val supported = isQualcommSoc(soc)
-            val needReboot = sp.getBoolean(K_NEED_REBOOT, false)
-            // 仅高通且非待重启时才查工具链，避免 unsupported 设备做无谓的耗时扫描
-            val toolOk = if (supported && !needReboot)
-                runCatching { GunyahManager.checkToolchain(this).ok }.getOrDefault(false)
-            else true
+            // v3.0.7：旧版「只提示重启、从不真正安装」会留下脏状态——标记了待重启，
+            // 但 /data/adb/modules 里根本没有模块。这里校验，脏状态直接清掉走安装流程。
+            var needReboot = sp.getBoolean(K_NEED_REBOOT, false)
+            if (needReboot && !runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)) {
+                sp.edit().putBoolean(K_NEED_REBOOT, false).apply()
+                needReboot = false
+            }
+            // 仅高通且非待重启时才查工具链/大页模块，避免 unsupported 设备做无谓扫描。
+            // 模块缺失也算「未就绪」，会走 startIfNeeded 真正安装到 /data/adb/modules。
+            val toolOk = if (supported && !needReboot) {
+                val t = runCatching { GunyahManager.checkToolchain(this).ok }.getOrDefault(false)
+                val h = runCatching { GunyahManager.hpModuleInstalled() }.getOrDefault(false)
+                t && h
+            } else true
+            // v3.0.7：模块已装但 settings.prop 池容量仍低于目标档（如 5G）→ 圈内引导「设置 + 重启」。
+            // 首次 installHpModule 里已设过池，这里主要覆盖「用户手动刷模块 / 换机 / 旧版残留」场景。
+            val poolPending = if (supported && !needReboot && toolOk)
+                runCatching { GunyahManager.poolSetupPending() }.getOrDefault(false)
+            else false
             ui.post {
                 deviceSupported = supported
                 when {
                     !supported -> setPhase(Phase.UNSUPPORTED)
                     needReboot -> setPhase(Phase.NEED_REBOOT)
+                    poolPending -> setPhase(Phase.POOL_SETUP)
                     ToolchainService.running -> {
                         // 开机时已开始下载、本页错过了广播：直接读服务静态状态恢复
                         lastToolPhase = Phase.IDLE
@@ -410,21 +426,17 @@ class LinuxHomeActivity : BaseActivity() {
         val frame = FrameLayout(this).apply {
             addView(ring)
             addView(center, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
-            // 需重启态：点圆环直接重启手机（root）；下载失败态：点圆环重试；其他状态忽略
+            // 需重启/待设池态：点圆环引导重启或设置；下载失败态：点圆环重试；其他状态忽略
             setOnClickListener {
                 if (phase == Phase.DL_FAILED) {
                     retryDownload()
                 } else if (phase == Phase.NEED_REBOOT) {
-                    AlertDialog.Builder(this@LinuxHomeActivity)
-                        .setTitle("重启手机")
-                        .setMessage("重启后内核大页模块才会生效，确定现在重启？")
-                        .setPositiveButton("立即重启") { _, _ ->
-                            Thread {
-                                runCatching { com.gunyah.andnuxvm.core.RootShell.exec("reboot >/dev/null 2>&1 & echo done", timeoutMs = 8000) }
-                            }.start()
-                            Toast.makeText(this@LinuxHomeActivity, "正在重启…", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton("稍后", null).show()
+                    showStyledConfirm(
+                        "重启手机", "重启后内核大页模块才会在开机早期预留连续 2MB 大页池，确定现在重启？",
+                        "立即重启", false, "↻",
+                    ) { doReboot() }
+                } else if (phase == Phase.POOL_SETUP) {
+                    setupPoolAndReboot()
                 }
             }
         }
@@ -538,13 +550,14 @@ class LinuxHomeActivity : BaseActivity() {
         root.addView(primaryBtn, cardParams(22f, 4f, 22f))
     }
 
-    private fun onPrimaryClick() {
+    private fun onPrimaryClick() = guardedClick {
         when (phase) {
             Phase.DOWNLOADING -> LinuxIsoDownloadService.cancel(this)
             Phase.READY -> startInstall()
             Phase.STARTING -> cancelBoot()
-            Phase.RUNNING -> stopVm()
+            Phase.RUNNING -> confirmStopVm()
             Phase.DL_FAILED -> retryDownload()
+            Phase.POOL_SETUP -> setupPoolAndReboot()
             Phase.NEED_REBOOT -> {
                 // 用户确认已重启：清除标记，重新检测设备与工具链后恢复界面
                 sp.edit().putBoolean(K_NEED_REBOOT, false).apply()
@@ -553,6 +566,108 @@ class LinuxHomeActivity : BaseActivity() {
             }
             Phase.IDLE, Phase.TOOLCHAIN_DL, Phase.UNSUPPORTED -> showDistroDialog()
         }
+    }
+
+    /**
+     * v3.0.7：主题化确认弹窗（停止 / 重启共用）。自定义 View 按钮不是系统 Button，
+     * 媒体键/焦点导航不会触发，天然防误触录屏灵动岛。
+     */
+    private fun showStyledConfirm(
+        title: String, message: String, confirmLabel: String,
+        danger: Boolean, icon: String, onConfirm: () -> Unit,
+    ) {
+        val d = resources.displayMetrics.density
+        val pad = { dp: Int -> (dp * d).toInt() }
+        var dialog: AlertDialog? = null
+        val accent = if (danger) C_DANGER else C_CY
+        val accentBg = if (danger) C_DANGER_BG else C_TAG_BG
+        val accentLine = if (danger) C_DANGER_LINE else C_TAG_LINE
+
+        fun pill(label: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, pad(11), 0, pad(11))
+            background = if (primary) rounded(accentBg, 12f, accentLine) else rounded(C_TRACK, 12f, C_LINE)
+            setTextColor(if (primary) accent else C_TXT)
+            isClickable = true
+            setOnClickListener { dialog?.dismiss(); onClick() }
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(C_PANEL, 20f, C_LINE)
+            setPadding(pad(22), pad(20), pad(22), pad(18))
+            minimumWidth = pad(280)
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = icon
+            textSize = 16f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            background = rounded(accentBg, 10f, accentLine)
+        }, LinearLayout.LayoutParams(pad(38), pad(38)).apply { rightMargin = pad(12) })
+        head.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTextColor(C_TXT)
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(head)
+        card.addView(TextView(this).apply {
+            text = message
+            textSize = 13f
+            setTextColor(C_SUB)
+            setPadding(0, pad(14), 0, pad(2))
+        })
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, pad(18), 0, 0)
+        }
+        btnRow.addView(pill("取消", false) { }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            rightMargin = pad(9)
+        })
+        btnRow.addView(pill(confirmLabel, true, onConfirm), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(btnRow)
+        dialog = AlertDialog.Builder(this).setView(card).setCancelable(true).create()
+        dialog?.show()
+    }
+
+    private fun confirmStopVm() = showStyledConfirm(
+        "停止虚拟机？", "将关闭当前正在运行的 Linux 虚拟机，未保存的内容可能丢失。",
+        "停止", true, "■",
+    ) { stopVm() }
+
+    /** v3.0.7：真正执行 root 重启（供「需重启」「大页池设置」两处共用）。 */
+    private fun doReboot() {
+        Thread {
+            runCatching { com.gunyah.andnuxvm.core.RootShell.exec("reboot >/dev/null 2>&1 & echo done", timeoutMs = 8000) }
+        }.start()
+        Toast.makeText(this, "正在重启…", Toast.LENGTH_SHORT).show()
+    }
+
+    /** v3.0.7：模块已装但池容量未达目标 → 圈内引导「设置 5G 池 + 重启」。 */
+    private fun setupPoolAndReboot() = guardedClick {
+        Thread {
+            val targetMB = GunyahManager.poolTargetPagesByRam() * 2
+            val (changed, msg) = GunyahManager.ensurePoolSizedFor(targetMB)
+            ui.post {
+                if (changed) {
+                    showStyledConfirm(
+                        "大页池已设置", "$msg\n\n需重启手机，开机早期才会预留连续 2MB 大页池。",
+                        "立即重启", false, "↻",
+                    ) { doReboot() }
+                } else {
+                    Toast.makeText(this@LinuxHomeActivity, msg, Toast.LENGTH_LONG).show()
+                    if (msg.contains("已够")) bootCheckDevice()
+                }
+            }
+        }.start()
     }
 
     /**
@@ -580,8 +695,8 @@ class LinuxHomeActivity : BaseActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding((22 * d).toInt(), (14 * d).toInt(), (22 * d).toInt(), 0)
         }
-        row.addView(quickItem("▶", "从盘启动", C_CY) { startBootExisting() })
-        row.addView(quickItem("■", "停止", C_DANGER) { stopVm() })
+        row.addView(quickItem("▶", "从盘启动", C_CY) { guardedClick { startBootExisting() } })
+        row.addView(quickItem("■", "停止", C_DANGER) { guardedClick { confirmStopVm() } })
         root.addView(row, MATCH to WRAP)
 
         // 原生显示入口：直接进 guest 桌面（需 VM 已启动，未启动则提示）
@@ -665,7 +780,7 @@ class LinuxHomeActivity : BaseActivity() {
             "② 下载" to "选版本后后台 16 线程断点续传，灵动岛/圆环显示进度。失败时圆环内点「点击重试」。",
             "③ 新建安装盘" to "点「▶ 启动光盘安装」，若还没有安装盘会自动引导新建（默认 linux-disk）。已存在的盘会直接复用，不会报错。",
             "④ 启动安装" to "装好镜像和安装盘后点「▶ 启动光盘安装」，等待进入 UEFI/GRUB 即自动进原生显示。首次会自动补齐工具链和内核模块。",
-            "⑤ 引导菜单手势" to "GRUB 界面：手指上下快速滑动 = ↑/↓ 选项；任意处长按 2 秒 = 回车确认。确认进系统后手势自动关闭，不再干扰正常操作。键盘工具条「引导✓/✗」可手动切换。",
+            "⑤ 引导菜单手势" to "GRUB 界面：手指上下快速滑动 = ↑/↓ 选项；任意处长按 1.1 秒 = 回车确认。进入系统后手势自动关闭，全程无提示、无需手动切换。",
             "⑥ 原生显示-键盘" to "从屏幕左边缘按住停留 1.5 秒 → 弹出内置键盘（不会触发系统返回）。键盘工具条可切输入模式/旋转/光标/上锁。",
             "⑦ 原生显示-鼠标" to "默认触摸板模式：单指滑动=移光标、轻点=左键、长按=右键、双指滑动=滚轮、双指轻点=唤起输入法、三指轻点=右键。",
             "⑧ 从盘启动" to "系统装完后点「从盘启动」直接进入已装好的系统；「停止」关闭虚拟机。",
@@ -1017,6 +1132,21 @@ class LinuxHomeActivity : BaseActivity() {
                 primaryBtn.background = roundedGradient(intArrayOf(C_CY, C_IN), 15f)
                 updateSteps(0)
             }
+            Phase.POOL_SETUP -> {
+                val targetGB = GunyahManager.poolTargetPagesByRam() * 2 / 1024
+                ring.progress = 100f; ring.invalidate()
+                ringIcon.visibility = View.VISIBLE; ringIcon.text = "◈"; ringIcon.setTextColor(C_CY)
+                ringPct.visibility = View.GONE
+                ringState.text = "大页池待设置"
+                ringSub.text = "点圆环设置 ${targetGB}G 池并重启 · 大内存系统必需"
+                metaPick.text = "待设置 ›"
+                metaHint.visibility = View.GONE
+                primaryBtn.visibility = View.VISIBLE
+                primaryBtn.text = "◈ 设置 ${targetGB}G 池并重启"
+                primaryBtn.setTextColor(C_BTN_TXT)
+                primaryBtn.background = roundedGradient(intArrayOf(C_CY, C_IN), 15f)
+                updateSteps(0)
+            }
             Phase.UNSUPPORTED -> {
                 ring.progress = 0f; ring.invalidate()
                 ringIcon.visibility = View.VISIBLE; ringIcon.text = "⚠"; ringIcon.setTextColor(C_DANGER)
@@ -1140,14 +1270,126 @@ class LinuxHomeActivity : BaseActivity() {
             val gunyah = runCatching { GunyahManager.gunyahDevReady() }.getOrDefault(false)
             val tool = runCatching { GunyahManager.checkToolchain(this).ok }.getOrDefault(false)
             ui.post {
+                val d = resources.displayMetrics.density
+                val pad = { dp: Int -> (dp * d).toInt() }
+
+                // 状态徽章：就绪绿 / 未就绪灰
+                fun badge(ok: Boolean): TextView = TextView(this).apply {
+                    text = if (ok) "● 就绪" else "○ 未就绪"
+                    textSize = 11f
+                    setTextColor(if (ok) C_OK else C_FAINT)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = rounded(if (ok) C_TAG_BG else C_TRACK, 9f, if (ok) C_OK else C_LINE)
+                    setPadding(pad(9), pad(3), pad(9), pad(3))
+                }
+                fun statusRow(label: String, ok: Boolean): LinearLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, pad(7), 0, pad(7))
+                    addView(TextView(this@LinuxHomeActivity).apply {
+                        text = label; textSize = 13f; setTextColor(C_TXT)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(badge(ok))
+                }
+
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(C_PANEL, 20f, C_LINE)
+                    setPadding(pad(20), pad(18), pad(20), pad(10))
+                }
+
+                // 头部：渐变圆角 App 图标 + 名称 + 副标题
+                val head = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                // 与桌面图标完全一致（ic_launcher），右侧留 12dp 间距
+                head.addView(ImageView(this).apply {
+                    setImageResource(R.mipmap.ic_launcher)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    adjustViewBounds = true
+                }, LinearLayout.LayoutParams(pad(48), pad(48)).apply {
+                    rightMargin = pad(13)
+                })
+                head.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@LinuxHomeActivity).apply {
+                        text = "AndnuxVM"; textSize = 19f; setTextColor(C_TXT); typeface = Typeface.DEFAULT_BOLD
+                    })
+                    addView(TextView(this@LinuxHomeActivity).apply {
+                        text = "ARM64 发行版 · 下载安装一体机"; textSize = 11.5f; setTextColor(C_SUB)
+                        setPadding(0, pad(2), 0, 0)
+                    })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                card.addView(head)
+
+                // 分隔线
+                card.addView(View(this).apply {
+                    setBackgroundColor(C_DIVIDER)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = pad(16); bottomMargin = pad(10)
+                    }
+                })
+
+                // 运行状态
+                card.addView(TextView(this).apply {
+                    text = "运行环境"; textSize = 13f; setTextColor(C_CY); typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(statusRow("Gunyah 设备", gunyah))
+                card.addView(statusRow("工具链（crosvm / 固件）", tool))
+                card.addView(TextView(this).apply {
+                    text = "首次启动会自动联网补齐工具链与内核模块，需 ROOT + 高通机型。界面主题自动跟随系统深色/浅色。"
+                    textSize = 11.5f; setTextColor(C_SUB)
+                    setPadding(0, pad(8), 0, pad(4))
+                })
+
+                // 开发者信息卡
+                val devCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(C_TAG_BG, 12f, C_TAG_LINE)
+                    setPadding(pad(14), pad(12), pad(14), pad(12))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = pad(14)
+                    }
+                }
+                devCard.addView(TextView(this).apply {
+                    text = "开发者信息"; textSize = 12.5f; setTextColor(C_CY); typeface = Typeface.DEFAULT_BOLD
+                })
+                devCard.addView(TextView(this).apply {
+                    text = "开发者：Hetianming（天明）"; textSize = 12f; setTextColor(C_TXT)
+                    setPadding(0, pad(8), 0, 0)
+                })
+                // 酷安主页行：整行可点，跳转浏览器
+                val coolapkRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, pad(9), 0, 0)
+                    background = rounded(Color.TRANSPARENT, 8f)
+                    isClickable = true
+                    setOnClickListener {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://www.coolapk.com/u/2705572")))
+                        }.onFailure { Toast.makeText(this@LinuxHomeActivity, "打开浏览器失败", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+                coolapkRow.addView(TextView(this).apply {
+                    text = "酷安 ID：@菜鸟_曾经的天明"; textSize = 12f; setTextColor(C_CY)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, 0, pad(6), 0)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                coolapkRow.addView(TextView(this).apply {
+                    text = "主页 ›"; textSize = 11.5f; setTextColor(C_CY)
+                })
+                devCard.addView(coolapkRow)
+                card.addView(devCard)
+
+                val scroll = ScrollView(this).apply { addView(card) }
                 AlertDialog.Builder(this)
-                    .setTitle("运行环境")
-                    .setMessage(
-                        "Gunyah 设备：${if (gunyah) "● 就绪" else "○ 未就绪"}\n" +
-                                "工具链（crosvm/固件）：${if (tool) "● 就绪" else "○ 未就绪"}\n\n" +
-                                "首次启动会自动联网补齐工具链与内核模块，需 ROOT + 高通机型。\n界面主题自动跟随系统深色/浅色。"
-                    )
-                    .setPositiveButton("确定", null).show()
+                    .setView(scroll)
+                    .setPositiveButton("确定", null)
+                    .setCancelable(true)
+                    .show()
             }
         }.start()
     }
@@ -1300,7 +1542,12 @@ class LinuxHomeActivity : BaseActivity() {
             setPhase(Phase.NEED_REBOOT)
             return
         }
-        getSharedPreferences("native_disp", Context.MODE_PRIVATE).edit().putBoolean("fullscreen_mode", true).apply()
+        // v3.0.8：每次重新开机启动 VM 都会经过 GRUB/UEFI，引导手势重置为开，
+        // 进系统后由桌面操作自动关闭——全程无需手动切。
+        getSharedPreferences("native_disp", Context.MODE_PRIVATE).edit()
+            .putBoolean("fullscreen_mode", true)
+            .putBoolean("grub_gesture_on", true)
+            .apply()
         BootLaunchState.begin()
         val cfg = GunyahManager.loadConfig(this)
         runCatching {

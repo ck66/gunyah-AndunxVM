@@ -32,6 +32,11 @@ object InputServiceClient {
 
     @Volatile private var svc: INativeDisplayService? = null
     @Volatile private var bindIssued = false
+    @Volatile private var appCtx: Context? = null
+    // v3.0.5：bind 发出后若在这么久内仍没连上（svc 一直为 null），允许强制重新 bind，
+    // 覆盖「bind 卡死但 onServiceDisconnected 没回调」导致重进显示器永远连不上的情况。
+    private var bindIssuedAt = 0L
+    private val REBIND_TIMEOUT_MS = 2500L
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
 
@@ -56,13 +61,23 @@ object InputServiceClient {
     /** 幂等。尽早调用；内部把 bind 发到主线程，异步完成不阻塞调用方。 */
     fun ensureListening(ctx: Context) {
         val app = ctx.applicationContext
+        appCtx = app
         synchronized(lock) {
             if (bindIssued) {
                 // 已绑过；若服务已连上，补一次 ensure（幂等，覆盖 listener 意外丢失）
                 svc?.let { runCatching { it.ensureInputListening() } }
-                return
+                // v3.0.5：bind 发出很久却仍没连上，多半是那次 bind 卡死/回调丢失。
+                // 允许作废重来——否则「重新进入显示器」时会永远停在 bindIssued=true、
+                // svc=null 的死状态，键鼠全废。
+                if (svc == null && SystemClock.elapsedRealtime() - bindIssuedAt > REBIND_TIMEOUT_MS) {
+                    Log.w(TAG, "bind stuck >${REBIND_TIMEOUT_MS}ms, force rebind")
+                    bindIssued = false
+                } else {
+                    return
+                }
             }
             bindIssued = true
+            bindIssuedAt = SystemClock.elapsedRealtime()
         }
         main.post {
             runCatching {
@@ -124,8 +139,22 @@ object InputServiceClient {
                 .onFailure { Log.w(TAG, "reload ensure failed", it) }
             return
         }
-        // 连接不在：允许重新发起 bind（可能上次 bind 卡住或进程刚重建）
+        // v3.0.5：连接不在（svc 为空）——旧实现只清了 bindIssued 标志就返回，
+        //  factored 依赖调用方再调一次 ensureListening 才会真正 bind。但「重新进入显示器」
+        //  快速的 onResume→reload 顺序里那次 bind 可能已发出又卡住，导致永远连不上。
+        //  这里清标志后主动重新 bind，确保重载一定重新发起连接。
         synchronized(lock) { bindIssued = false }
+        appCtx?.let { ctx ->
+            main.post {
+                runCatching {
+                    val intent = Intent(ctx, NativeDisplayRootService::class.java).apply {
+                        addCategory(RootService.CATEGORY_DAEMON_MODE)
+                    }
+                    RootService.bind(intent, conn)
+                    Log.i(TAG, "reload: rebind issued")
+                }.onFailure { Log.e(TAG, "reload rebind failed", it) }
+            }
+        }
     }
 
     /** 把一段 evdev 字节交给 root 进程写入对应 socket。false = 未连接 / 该路未连 / 写失败。 */
