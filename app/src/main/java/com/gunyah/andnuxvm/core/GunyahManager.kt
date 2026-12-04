@@ -1770,9 +1770,14 @@ if [ "@DHP_LOADED" = "1" ]; then
     HPP0=@D(ls -d /sys/module/*hugepage*/parameters 2>/dev/null | head -n1)
     if [ -n "@DHPP0" ] && [ -f "@DHPP0/refill_stat" ]; then
         _pa0=@D(sed -n 's/.*pool_avail=\([0-9]*\).*/\1/p' "@DHPP0/refill_stat" 2>/dev/null | head -n1)
-        if [ -n "@D_pa0" ] && [ "@D(( _pa0 * 2 ))" -ge "@DVMEM" ] 2>/dev/null; then
+        # v3.0.25 修复：旧条件 _pa0*2 >= VMEM 在「池5G、VM配6G」时不成立，
+        #   于是误按宿主机 MemAvailable（大页被 mlock 后只剩 ~3.4G）把 VM 砍到 2.8G，
+        #   可池里明明有 5G 现成的大页。gunyahVM 之所以能拿满 5G，就是它命中了跳过分支。
+        #   改为：池已加载且有 >=2G 实际预留，就认定 VM 内存来自池、与 MemAvailable 无关，
+        #   跳过本节降档，VMEM 交给 2.5b 节按池容量定（池够给满，不够按池降）。
+        if [ -n "@D_pa0" ] && [ "@D_pa0" -ge 1024 ] 2>/dev/null; then
             POOL_READY=1
-            echo "[✓] 大页池已备 @D(( _pa0 * 2 ))MB ≥ VM @D{VMEM}MB：本次跳过宿主可用内存降档"
+            echo "[✓] 大页池已备 @D(( _pa0 * 2 ))MB（≥2G）：VM 内存按池容量定，跳过宿主可用内存降档"
         fi
     fi
 fi
@@ -4339,7 +4344,13 @@ done
         if (!hpModuleInstalled()) return false
         val s = readHpSettings()
         val cur = (s["pool_want"] ?: s["pool_target"]).orEmpty().toIntOrNull() ?: 0
-        return cur < poolTargetPagesByRam()
+        val target = poolTargetPagesByRam()
+        // v3.0.24：光有 pool_want 不够——没开 CMA 蓄水池时 16G 机器实际只凑到 ~3G，
+        // 仍算「池未真正设好」，需要重新走一次设池（补写 CMA/杠杆/开机采集）。
+        val cmaOn = (s["pool_want_with_cma"] ?: "0").toIntOrNull() ?: 0
+        val lever = s["cma_movable_lever"].orEmpty()
+        val acquire = (s["boot_acquire"] ?: "0").toIntOrNull() ?: 0
+        return cur < target || cmaOn < target || lever.isBlank() || acquire < 2
     }
 
     /** v1.9.92：当前机型推荐池档位文案，用于引导页显示。 */
@@ -4667,16 +4678,34 @@ done
         val wantPages = maxOf(2560, (targetMemMB + 1) / 2)
         val settings = readHpSettings()
         val curPages = (settings["pool_want"] ?: settings["pool_target"]).orEmpty().toIntOrNull() ?: 0
-        if (curPages >= wantPages) {
-            return false to "池容量已够：${curPages * 2}MB（${curPages}页）≥ 需 ${wantPages * 2}MB"
+        val cmaPages = (settings["pool_want_with_cma"] ?: "0").toIntOrNull() ?: 0
+        val lever = settings["cma_movable_lever"].orEmpty()
+        val acquire = (settings["boot_acquire"] ?: "0").toIntOrNull() ?: 0
+        // v3.0.24：只有 pool_want/CMA/杠杆/开机采集四项都到位才算「已够」。
+        // 旧版只写 pool_want，16G 机器 CMA 没开 → 实际只凑到 ~3G，却误判「已够」不再修。
+        if (curPages >= wantPages && cmaPages >= wantPages && lever.isNotBlank() && acquire >= 2) {
+            return false to "池容量已够：${curPages * 2}MB（${curPages}页）≥ 需 ${wantPages * 2}MB（CMA 已开）"
         }
-        // 同时写 pool_target 和 pool_want：不同模块版本认的键不同，两个都写保证生效。
+        // v3.0.24（16G/24G 设 5G/8G 池不生效的根因修复）：
+        // 模块 v12 安装时默认 pool_want=1024(2G) 且 pool_want_with_cma=0（不启用 CMA 蓄水池）。
+        // 只写 pool_want 时，16G 机器开机早期靠普通连续内存往往只凑到 ~3G，5G/8G 目标被卡住。
+        // 必须同时开 CMA 蓄水池（pool_want_with_cma）+ movable→CMA 杠杆（cma_movable_lever），
+        // 模块才能从 CMA 区挪页补池，凑够 5G/8G。boot_acquire=2 让开机主动扫描采集补满。
+        // 说明：load.sh 的 insmod ladder 实际也认 pool_target（v6 兼容键），保留写入无害。
         val a = writeHpSetting("pool_target", wantPages.toString())
         val b = writeHpSetting("pool_want", wantPages.toString())
-        return if (a.first && b.first) {
-            true to "池容量已设 ${wantPages * 2}MB（${wantPages}页），需重启手机在开机早期预留"
+        // CMA 蓄水池目标：与 pool_want 一致，让目标页数能从 CMA 区凑齐
+        val c = writeHpSetting("pool_want_with_cma", wantPages.toString())
+        // movable→CMA 杠杆：hook 模式（对大多数 ROM 有效，flag 作兜底备选）
+        val d = writeHpSetting("cma_movable_lever", "hook")
+        // 开机主动采集：2 = 全区扫描 + 系统级回收（比 1 更彻底），重启后自动补满池
+        val e = writeHpSetting("boot_acquire", "2")
+        val allOk = a.first && b.first && c.first && d.first && e.first
+        return if (allOk) {
+            true to "大页池已设 ${wantPages * 2}MB（${wantPages}页）+ 开启 CMA 蓄水池 + 开机采集，需重启生效"
         } else {
-            false to "写池容量失败：${a.second.ifBlank { b.second }}"
+            val err = listOf(a, b, c, d, e).firstOrNull { !it.first }?.second.orEmpty()
+            false to "写池容量失败：${err.ifBlank { "未知错误" }}"
         }
     }
 
