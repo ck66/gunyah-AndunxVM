@@ -18,3 +18,4 @@ signing-gradle.properties
 # 发布用 APK 单独纳入
 !releases/
 !releases/*.apk
+.gh_token
