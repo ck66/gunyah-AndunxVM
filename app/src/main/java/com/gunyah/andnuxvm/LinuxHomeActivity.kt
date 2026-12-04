@@ -107,7 +107,7 @@ class LinuxHomeActivity : BaseActivity() {
 
     private val C_BG get() = theme("#F4F6F9", "#12161F")          // 页面背景
     private val C_PANEL get() = theme("#FFFFFF", "#1E2430")        // 卡片/弹框底
-    private val C_LINE get() = theme("#E4EAF2", "#2E3746")         // 描边
+    private val C_LINE get() = theme("#CDD3DB", "#4B525D")         // 描边（中性灰，加深但不过蓝）
     private val C_TXT get() = theme("#1E2C3A", "#E8EDF5")          // 主文字
     private val C_SUB get() = theme("#8895A6", "#93A0B4")          // 次文字
     private val C_CY get() = theme("#2E9FE0", "#4FB0F5")           // 主色蓝
@@ -500,7 +500,7 @@ class LinuxHomeActivity : BaseActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = (10 * d).toInt()
         })
-        // 浅色副提示放圈下方：宽度铺满、单行省略，避免长文案溢出圆环
+        // 圈下方一行：使用说明按钮靠左下角 + 副提示文字居中（同一行）
         ringSub = TextView(this).apply {
             text = "点下方镜像卡片选择系统"
             textSize = 10.5f
@@ -509,7 +509,26 @@ class LinuxHomeActivity : BaseActivity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        root.addView(ringSub, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+        val subRow = FrameLayout(this).apply {
+            addView(ringSub, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply {
+                leftMargin = (90 * d).toInt(); rightMargin = (90 * d).toInt()
+            })
+            // 使用说明：左下角，与副提示同行；同款灰边框 + 淡蓝影
+            addView(TextView(this@LinuxHomeActivity).apply {
+                text = "使用说明"
+                textSize = 10.5f
+                setTextColor(theme("#101820", "#EAF4FF"))
+                typeface = Typeface.DEFAULT_BOLD
+                setShadowLayer(3f, 0f, 0f, Color.argb(110, 46, 159, 224))
+                gravity = Gravity.CENTER
+                setPadding((8 * d).toInt(), (3 * d).toInt(), (8 * d).toInt(), (3 * d).toInt())
+                background = rounded(C_PANEL, 9f, C_LINE)
+                setOnClickListener { showHelpDialog() }
+            }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                leftMargin = (22 * d).toInt()
+            })
+        }
+        root.addView(subRow, LinearLayout.LayoutParams(MATCH, WRAP).apply {
             topMargin = (2 * d).toInt()
         })
     }
@@ -576,15 +595,6 @@ class LinuxHomeActivity : BaseActivity() {
             setPadding((15 * d).toInt(), (8 * d).toInt(), (15 * d).toInt(), (8 * d).toInt())
             minimumHeight = cardMinH
             addView(metaHint, LinearLayout.LayoutParams(0, WRAP, 1f))
-            addView(TextView(this@LinuxHomeActivity).apply {
-                text = "使用说明"
-                textSize = 10.5f
-                setTextColor(C_CY)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (4 * d).toInt())
-                background = rounded(C_TAG_BG, 9f, C_TAG_LINE)
-                setOnClickListener { showHelpDialog() }
-            })
         }
         root.addView(hintCard, cardParams(22f, CARD_GAP_DP, 22f))
     }
@@ -1822,7 +1832,7 @@ class LinuxHomeActivity : BaseActivity() {
         }
 
         val cfg = GunyahManager.loadConfig(this).apply {
-            name = "linux_install"; memMB = 6144; cpus = 4
+            name = "linux_install"; memMB = 5120; cpus = 4
             resolution = "720x1584"; displayMode = "simplefb"; displayBackend = "android"
             pciUseToolchainCrosvm = true; audio = true; gpu = false
             cdRom = iso; bootDisk = target; bootDiskRo = false
@@ -1836,7 +1846,7 @@ class LinuxHomeActivity : BaseActivity() {
         val booted = sp.getString(K_BOOTED, "").takeUnless { it.isNullOrBlank() } ?: sp.getString(K_TARGET, "")
         if (booted.isNullOrBlank()) { Toast.makeText(this, "请先完成安装，或新建/选择系统盘", Toast.LENGTH_SHORT).show(); return }
         val cfg = GunyahManager.loadConfig(this).apply {
-            name = "linux"; memMB = 6144; cpus = 4
+            name = "linux"; memMB = 5120; cpus = 4
             resolution = "720x1584"; displayMode = "simplefb"; displayBackend = "android"
             pciUseToolchainCrosvm = true; audio = true; gpu = false
             cdRom = ""; bootDisk = ""; systemDisk = booted; systemDiskRo = false
@@ -2102,7 +2112,7 @@ class LinuxHomeActivity : BaseActivity() {
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = resources.displayMetrics.density * radiusDp
-            setStroke((resources.displayMetrics.density).toInt(), stroke)
+            setStroke((resources.displayMetrics.density * 1.6f).toInt().coerceAtLeast(1), stroke)
         }
 
     private fun roundedGradient(colors: IntArray, radiusDp: Float): GradientDrawable =
