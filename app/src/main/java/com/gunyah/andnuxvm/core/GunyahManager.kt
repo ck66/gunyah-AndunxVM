@@ -1742,7 +1742,22 @@ if [ -e /dev/gunyah ]; then
     echo "[✓] /dev/gunyah 已就绪（本机内核模块已由 APP 自动加载）"
 else
     echo "[!] /dev/gunyah 不存在：Gunyah 依赖模块还没加载"
-    echo "    处理: 回主界面重开一次 APP（会自动补本机 @DKMI 目录下的模块），或到「内核模块」页点加载"
+    echo "    处理: 回主界面重开一次 APP（会自动补本机 @DKMI 目录下的模块）"
+fi
+# 6.1 内核（pre-6.6）的 gunyah 驱动用 kcalloc 给「页指针数组」要一整块物理连续内存：
+#   4GB guest ≈ 8MB，5GB ≈ 10MB。手机碎片化时这块要不到 → SHARE-BLOB / SET_USER_MEM_REGION
+#   直接 os error 12，五组启动参数全灭，APP 侧看起来就是「池明明 5G，一点就黑屏」。
+#   gunyah_kvcalloc 把它换成 kvcalloc（失败回退 vmalloc）。6.6/6.12 基线已修，不需要它。
+KV_NEED=0
+case "@DKMI" in
+    *-6.1|*-5.15|*-5.10) KV_NEED=1 ;;
+esac
+if ls -d /sys/module/gunyah_kvcalloc* >/dev/null 2>&1; then
+    echo "[✓] kvcalloc 修复模块已加载（大内存 guest 的页数组不再要求物理连续）"
+elif [ "@DKV_NEED" = "1" ] && ls "@DDVM"/modules.ko/*/gunyah-kvcalloc-*.ko >/dev/null 2>&1; then
+    echo "[!] kvcalloc 修复模块未加载：本机是 6.1 内核，大内存 guest 很可能在内存交接处"
+    echo "    报 out of memory(os error 12)（SHARE-BLOB / SET_USER_MEM_REGION / LEND_USER_MEM）。"
+    echo "    处理: 回主界面重开一次 APP（会自动补加载），仍不行请看 modules.ko/<KMI> 是否缺这个 .ko"
 fi
 # 大页模块只检查：已加载 = 2MB 大页池已由 Magisk 模块在开机时预留，无需 APP 再做任何事；
 # 没加载就提示去「工具链」装模块并重启，绝不在启动脚本里 insmod（错 KMI 会蓝屏）。
@@ -1868,7 +1883,7 @@ if [ "@DHP_AUTO" = "1" ]; then
         # 这里绝不 insmod：加载错 KMI 的 .ko 会内核 panic（蓝屏）。模块由 APP 开机自启加载。
         echo "[!] 运行内存适配模块未加载（@DKMI）：本次跳过采集"
         echo "    不是致命错误，但 pseudo 组合大概率因 MEM_ACCEPT 0x9 失败。"
-        echo "    处理: 「内核模块」页 → 一键加载（只会加载本机 @DKMI 的那一份）"
+        echo "    处理: 重开一次 APP（启动前会自动补加载本机 @DKMI 的那一份）"
     else
         # 采池前先压实。acquire 是按 order-9 向 buddy 要页的：物理内存被切碎成
         # 4KB 时，扫一圈只能凑出零头，池子永远填不满 —— 后面无论把 VM 内存调成
@@ -3787,7 +3802,7 @@ REASON="未知原因"
 if grep -aqE "refused MEM_ACCEPT|MEM_ACCEPT err=0x9|SHIM DIED" "@DBOOTLOG" 2>/dev/null; then
     REASON="Gunyah 资源管理器拒绝借出内存(MEM_ACCEPT err=0x9)"
     echo "[!!] 诊断: shim 去 ACCEPT 共享内存时被 RM 拒绝，属内核/大页池层，不是镜像/盘位/网络/参数问题。"
-    echo "     ① 到「内核模块」页确认 gh-hugepage-reserve 已启用并加载、装机后重启过一次"
+    echo "     ① 确认 Magisk 模块 gh-hugepage-reserve 已启用并加载、装机后重启过一次"
     echo "     ② 看日志「2MB pass 0」：若 2MB 全 failed、只靠 1MB 兜底，说明池没供上 2MB 页"
     echo "     ③ 换引导模式/crosvm 二进制后要重新确认大页池模块与它的 lend 布局匹配"
 elif grep -aqE "GUNYAH-SHARE-BLOB.*Out of memory|SHARE-BLOB.*os error 12" "@DBOOTLOG" 2>/dev/null; then
@@ -4201,7 +4216,18 @@ done
         // 目录不存在也要往下走：有些模块包不按 KMI 建目录，直接按模块名分（gh_hugepage_reserve/），
         // 早退会让大页模块永远补不上。
         if (dir.isDirectory) {
-            for (prefix in listOf("gunyah-host-share", "gh-unmovable", "nproc-guard", "udmabuf")) {
+            // v3.0.26：补 gunyah-kvcalloc。6.1 内核的 gunyah 驱动用 kcalloc 给「页指针数组」
+            // 要一整块物理连续内存（4GB guest≈8MB、5GB≈10MB），碎片化时必 ENOMEM(os error 12)，
+            // 表现为 SHARE-BLOB / SET_USER_MEM_REGION / LEND_USER_MEM 全失败、VM 一秒都起不来。
+            // 工具链 modules.ko/android14-6.1/ 里一直带着这个修复模块（6.6/6.12 基线已修，故没放），
+            // 但这里漏了它 —— 历史上从未有人加载，是「池 5G 已就绪却黑屏」的直接原因。
+            for (prefix in listOf(
+                "gunyah-host-share",
+                "gunyah-kvcalloc",
+                "gh-unmovable",
+                "nproc-guard",
+                "udmabuf",
+            )) {
                 val f = dir.listFiles()?.firstOrNull {
                     it.isFile && it.name.startsWith(prefix) && it.name.endsWith(".ko")
                 } ?: continue
@@ -4925,6 +4951,15 @@ done
             Log.i("GunyahManager", "pre-boot pool: ok=$poolOk $poolMsg")
         }
         val script = buildBootScript(ctx, cfg) ?: return false to "[!!] 未检测到工具链 crosvm，请先下载"
+
+        // v3.0.26：启动前把 Gunyah 依赖模块补齐一遍（幂等，已加载的跳过）。
+        // 6.1 内核（pre-6.6）缺 gunyah_kvcalloc 时，页指针数组要走 kcalloc 的一整块物理连续
+        // 内存，guest 一大就 os error 12 —— 池再够、参数再对也起不来。这里保证它一定在场，
+        // 不再依赖「用户重开 APP」或那个并不存在的「内核模块」页。
+        // 放在 buildBootScript 之后：那一步会顺带解压工具链，modules.ko 目录这时才一定存在。
+        runCatching { autoLoadModules(ctx) }
+            .onSuccess { if (it.isNotEmpty()) Log.i("GunyahManager", "pre-boot modules: $it") }
+            .onFailure { Log.w("GunyahManager", "pre-boot modules failed", it) }
         val log = File(privateDir(ctx), "boot.log")
         val tail = File(privateDir(ctx), BootLog.ROTATED_TAIL)
         val guard = File(privateDir(ctx), LOG_GUARD_SCRIPT)
