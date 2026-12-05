@@ -33,13 +33,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # 不用 android-actions/setup-android：它内部会跑 `sdkmanager tools`，
+      # 而 `tools` 包已从 SDK 仓库下架，v3 会直接失败。直接用 runner 预装的 cmdline-tools。
       - name: Install SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;26.1.10909125"
+          set -e
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          CMDLINE=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin 2>/dev/null | head -n1)
+          echo "cmdline-tools: $CMDLINE"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          yes | "$CMDLINE/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+          "$CMDLINE/sdkmanager" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;26.1.10909125" 2>&1 | tail -20
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
 
       - name: Prepare gradle.properties
         run: |
