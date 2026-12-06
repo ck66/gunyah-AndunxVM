@@ -71,14 +71,14 @@ jobs:
           SRC=$(find /tmp/andnuxvmbuild -path '*outputs/apk/debug/*.apk' | head -n1)
           test -n "$SRC"
           mkdir -p out
-          OUT="out/AndnuxVM-3.0.25-kv1-debug.apk"
+          OUT="out/AndnuxVM-3.0.26-gun1-debug.apk"
           cp "$SRC" "$OUT"
           ls -lh out
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AndnuxVM-3.0.25-kv1-debug
+          name: AndnuxVM-3.0.26-gun1-debug
           path: out/*.apk
           if-no-files-found: error
 
@@ -86,41 +86,40 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: AndnuxVM 3.0.25-kv1（kvcalloc 修复 / 6.1 内核 5G guest 可启动）
+          name: AndnuxVM 3.0.26-gun1（Linux 5GB 可启动 / 不再冻机）
           files: out/*.apk
           fail_on_unmatched_files: true
           body: |
-            基于 hetianming/gunyah-AndunxVM v3.0.25 的调试构建，只改了一处**功能性**问题。
+            基于 hetianming/gunyah-AndunxVM v3.0.25 + 上一版 kvcalloc 修复的调试构建。
 
-            ## 修了什么
+            ## 这一版修了什么
 
-            6.1 内核（`uname -r` 里带 android14-6.1 的那一代，crosvm 日志会打 `pre-6.6 host kernel`）上，
-            Gunyah 驱动给「页指针数组」用的是 `kcalloc`——需要一整块物理连续内存：
+            SM8650（8 Gen 3）的商用 `hyp.mbn` 有三处坑，实测定位后逐个改掉：
 
-            - 4 GB guest ≈ 8 MB
-            - 5 GB guest ≈ 10 MB（日志里 5108 MB → 1,307,648 页 → 约 10 MB）
+            1. **Linux 固定走 `without` 保护模式**
+               `--protected-vm-pseudo-unprotected` 在 guest RAM 较大时，SHARE 会在 SCM 层被拒：
+               `qcom_scm: Assign memory protection call failed -22` →
+               `gunyah_share: mem_share FAILED ret=-22`。
+               实测同一台机器：pseudo + 2048MB 成功、pseudo + 5120MB 必挂、
+               **without(`--protected-vm-without-firmware`) + 5120MB 成功**（UEFI 正常从盘引导）。
+               所以 Linux 的安装/启动预设改为 `prot = "without"`。
 
-            手机内存碎片化时这块要不到，于是 `SHARE-BLOB` / `GH_VM_SET_USER_MEM_REGION` /
-            `GH_VM_ANDROID_LEND_USER_MEM` 全部返回 `Out of memory (os error 12)`，
-            五组启动参数全灭，虚拟机一帧都没跑起来，界面停在黑屏。
+            2. **回退链里删掉 `none`**
+               `none` 是完全非保护的 VM，这颗 SoC 的 hyp.mbn 在 EL2 直接拒绝，表现不是报错
+               而是**整机冻死**（只能长按电源键）。旧链 `pseudo×3 → none → without` 把唯一的
+               挂机组排在能用的 without 前面，导致每次失败都以冻机收场。
+               现在链是 `pseudo×3 → without×3`。
 
-            工具链 `modules.ko/android14-6.1/` 里本来就带着修复模块 `gunyah-kvcalloc-gki-6.1.ko`
-            （把 kcalloc 换成 kvcalloc，失败回退 vmalloc；6.6/6.12 的基线内核已修，所以那两个目录
-            没有这个文件），但 APP 的依赖模块白名单里漏了它，从来没有被 insmod 过。
-
-            ## 改了什么
-
-            1. `GunyahManager.autoLoadModules()` 白名单补 `gunyah-kvcalloc`；
-            2. `GunyahManager.start()` 在每次启动 VM 前补加载一遍依赖模块（幂等），
-               不再依赖「重开 APP」或那个并不存在的「内核模块」页；
-            3. 启动脚本 2.3 段增加 kvcalloc 加载状态检查，缺失时在 boot.log 里写明后果；
-            4. 顺手改掉两句指向不存在页面的提示文案。
-
-            没有动内存大小、没有动显示/输入/网络逻辑、没有动大页池策略。
+            3. **UEFI 就绪判据不再误报**
+               旧判据「crosvm 活过 5 秒」在 VM 根本没建起来时同样成立，于是 APP 立刻跳显示器
+               → 黑屏且零提示。现在要求日志里出现 `SHIM: accepted` / `handing over to the payload`
+               才进入显示器；30 秒仍无标记但进程活着时才兜底进入。
 
             ## 安装提示
 
-            - 这是 **debug 签名**，和官方包签名不同：请先卸载已安装的 AndnuxVM 再装这个。
-            - 卸载会清掉 APP 私有目录里的工具链；重装后首次启动会自动重新下载工具链（约 9 MB）。
-            - 装好后先看「运行环境」，再进一次 Linux；boot.log 里应出现
-              `[✓] kvcalloc 修复模块已加载`，并且不再有 `os error 12`。
+            - **debug 签名**，与官方包签名不同：请先卸载旧版再装（会清掉 APP 私有目录里的工具链，
+              重装后首次启动自动重新下载约 9 MB）。
+            - 不需要重编译/刷写内核，也不需要 KernelSU 侧的 VMID 补丁；
+              工具链自带的 `gunyah-kvcalloc-gki-6.1.ko` 仍由 APP 自动加载。
+            - 验证：进 Linux 后 boot.log 里应看到 `保护=without` 与
+              `SHIM: accept handle ... accepted`，并且不再出现 `os error 22` / `os error 12`。
