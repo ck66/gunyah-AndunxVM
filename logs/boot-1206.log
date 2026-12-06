@@ -1,0 +1,336 @@
+[memlock-runner] RLIMIT_MEMLOCK before: soft=65536 hard=65536
+[memlock-runner] RLIMIT_MEMLOCK after:  soft=18446744073709551615 hard=18446744073709551615 (INFINITY OK)
+[*] 使用工具链 crosvm (unixnu-bin/crosvm, 声音/网络/原生显示均正常)
+[*] 引导模式: PCI (Windows/Linux/Debian) → crosvm 579d1a5b
+[✓] /dev/gunyah 已就绪（本机内核模块已由 APP 自动加载）
+[✓] kvcalloc 修复模块已加载（大内存 guest 的页数组不再要求物理连续）
+[✓] 运行内存适配模块: 已加载（2MB 大页池已就位，由 Magisk 模块接管）
+[✓] 大页池已备 5120MB（≥2G）：VM 内存按池容量定，跳过宿主可用内存降档
+[*] 宿主内存: 可用 2230 MB / 共 11100 MB, 本次 VM 申请 5120 MB
+[!] 可用内存不够（VM 5120 MB + 768 MB 余量），回收缓存并压缩内存...
+[*] 回收后可用: 2030 MB
+[✓] 大页池 5120MB ≥ VM 5120MB：给满内存（--hugepages 从预留池取）
+[*] 使用 libc++.so: /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/../work/libc++.so
+[*] simplefb 显示: CROSVM_SIMPLEFB_NO_SKIP=1 INVALIDATE=1 (强制每帧呈现)
+[*] 启动顺序=disk: 已用出厂 NVRAM，固件会重新枚举设备（光盘排在最前）
+[*] ---- 盘位检测 ----
+[*] 启动盘 未选择, 跳过挂载
+[*] 光盘 未选择, 跳过挂载
+[*] 系统盘 已映射到 /data/media 真实路径 (绕过 FUSE 文件锁限制)
+[*] 数据盘 未选择, 跳过挂载
+[*] scsi-block 块大小字段: block-size
+[*] crosvm 能力: absolute-mouse(usb-tablet)=1
+[*] 内置原生显示: 4 路输入 socket 已由 root 服务托管 (AIDL 直写, 无 touchd/TCP 桥)
+[*] SELinux=Enforcing
+[!] SELinux 处于 Enforcing：gunydhcpd 的原始套接字 / iptables NAT 可能被拦
+    若下面出现「DHCP 一个接口都没绑上」，执行 setenforce 0 再启动一次
+    gunytap: gunytap0 persist=1 bridged=1 mac=52:54:00:12:34:57
+[*] tap gunytap0: state=down mtu=1400
+[*] tap 已挂到 bridge: gunybr0
+[*] bridge gunybr0 成员: gunytap0 
+[*] 上行: wlan0 via 192.168.8.1，VM 子网走独立路由表 200（绕过 netd 策略路由）
+[*] 网络就绪: gunybr0 192.168.100.1/24, DHCP 已启动 (pid 15447)
+    gunydhcpd: iface=all mode=multi-raw gw=192.168.100.1/24 pool=192.168.100.10-192.168.100.200 dns=2 lease=86400s
+    [dd] watching iface=ip6gre0 idx=13
+    [dd] watching iface=rmnet_data1 idx=16
+[*] DHCP 已绑定全部接口（tap/bridge 都能收包）
+[*] 显示后端: 主程序内置原生 Surface (crosvm_display), 4 路输入已就绪
+[*] 启动 GunyaniOS (gunyah) : linux / 5120 M / 4 cpu / GPU=0 VNC=1
+[*] LD_LIBRARY_PATH=/data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/lib:
+[*] mTHP 策略: single（SoC=pineapple
+SM8650），后半段兜底 chunked
+[*] 已回收镜像缓存 (drop_caches 3)
+[*] 已压实物理内存 (compact_memory)
+[*] RLIMIT_MEMLOCK: soft=unlimited hard=unlimited
+[*] compact_unevictable_allowed=1（允许压缩 mlock 页，否则 2MB 折叠必然失败）
+[*] vm.max_map_count: 65530 → 655300（VMA 太少时折叠/映射会 ENOMEM）
+[*] THP 主开关: never
+[*] THP 主开关: never → madvise（打开 2MB 折叠能力）
+[*] THP defrag: never → always
+[*] mTHP hugepages-1024kB : never → madvise
+[*] 连续内存: order-9(2MB)=44 块（碎片严重时会是 0）
+[*] 2MB 连续块偏少 (44 < 96)，开始深度整理（不用重启手机）...
+    第 1 轮: order-9=30 块
+    第 2 轮: order-9=28 块
+    第 3 轮: order-9=7 块
+[!] 压实收益有限，清掉后台进程再压一轮...
+    清理后: order-9=15 块
+    收尾压实后: order-9=15 块
+[*] 宿主可用内存: 1997 MB
+[*] 光盘未选择, 跳过
+[!!] 启动盘未选择/不存在
+[*] 系统盘: linux-disk.qcow2 [raw → 可写,bootindex=3]
+[*] 数据盘未选择, 跳过
+[*] 显示后端: 内置原生 Surface (crosvm_display) 已启用, 不走 VNC
+[*] 输入: 四通道已接入 (触摸 720x1600; 7784=usb-tablet 绝对指针)
+[*] ===== 启动组 1/5: 保护=pseudo 显示=simplefb 声音=1 网络=1 =====
+[*] 尝试启动 [pseudo/simplefb] ...
+[*] CMD: /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/crosvm run /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/edk2-gunyah.fd --name linux --mem 5120 --cpus 4 --hypervisor gunyah --disable-sandbox --no-balloon --protected-vm-pseudo-unprotected --prepare-lend-mthp-mode single --hugepages --pflash /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/../work/vars-clean.fd,block_size=262144 --block path=/data/media/0/AndnuxVM/disks/linux-disk.qcow2,bootindex=3 --simplefb width=720,height=1600,format=a8r8g8b8,poll-hz=60 --android-display-service crosvm_display --input multi-touch[path=/data/local/tmp/andnux_input_7782.sock,width=720,height=1600] --input keyboard[path=/data/local/tmp/andnux_input_7783.sock] --input absolute-mouse[path=/data/local/tmp/andnux_input_7784.sock,width=720,height=1600] --input switches[path=/data/local/tmp/andnux_input_7785.sock] --net tap-name=gunytap0,mac=52:54:00:12:34:56 --virtio-snd "backend=aaudio,capture=false,num_output_devices=1,num_input_devices=0,uid=10125,device_table=/data/user/0/com.gunyah.andnuxvm/files/gunyahvm/snd_devices.tsv,output_device_config=[[host_device=BUILTIN_SPEAKER]]" --serial type=stdout,num=1,hardware=sbsa
+[2026-12-05T18:03:03.820057939+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x6ec3600000 size=0x400000 (4 MB)
+[2026-12-05T18:03:03.820379657+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:04.567939761+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:04.568107470+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:04.568130074+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 4 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:04.568674657+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:04.569393980+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:04.569695959+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569896011+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569919345+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569928876+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569937522+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569946740+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 64 skipped, 0 failed (err=0)
+[2026-12-05T18:03:04.569955230+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:04.569963928+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 64 units = 4 MB
+[2026-12-05T18:03:04.569974918+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:04.569988615+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 4 / 4 MB (100.0%) ===
+[2026-12-05T18:03:04.570867730+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:04.570922522+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:04.571127261+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 4 MB
+[2026-12-05T18:03:04.571336376+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x6ec3200000 size=0x200000 (2 MB)
+[2026-12-05T18:03:04.571399084+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:05.235660074+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:05.235856480+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:05.235878251+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 2 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:05.236201896+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:05.236276115+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:05.236626896+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 1 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236669605+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 2 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236685386+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236695178+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236708719+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236717157+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:05.236728563+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:05.236737313+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 32 units = 2 MB
+[2026-12-05T18:03:05.236747521+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:05.236759396+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 2 / 2 MB (100.0%) ===
+[2026-12-05T18:03:05.236795594+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:05.236810803+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:05.236951636+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 2 MB
+[2026-12-05T18:03:05.242763251+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x6d83c00000 size=0x13f400000 (5108 MB)
+[2026-12-05T18:03:05.242928771+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:05.890601636+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:05.890777730+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:05.890803042+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 5108 MB in 80 x 64 MB batches ...
+[✓] [pseudo/simplefb] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器
+[2026-12-05T18:03:11.103241894+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:11.103976530+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:11.113084290+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2554 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.113200957+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 5108 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.113269186+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 10216 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.113381738+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 20432 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.113615175+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 40864 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.114066217+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 81728 skipped, 0 failed (err=0)
+[2026-12-05T18:03:11.114447363+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:11.114481790+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 81728 units = 5108 MB
+[2026-12-05T18:03:11.114504186+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:11.114747623+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 5108 / 5108 MB (100.0%) ===
+[2026-12-05T18:03:11.115975332+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:11.116205853+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:11.264459759+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 5108 MB
+[2026-12-05T18:03:11.264623144+00:00 INFO  hypervisor::gunyah] GH-SHIM: window gpa=0x80600000 size=0x13f400000 prepared; it is shared after GH_VM_START and accepted by the shim
+[2026-12-05T18:03:11.272740280+00:00 INFO  hypervisor::gunyah] GH-FB: === framebuffer folio coverage: 6 / 6 MB (100.0%) at gpa=0x1bfa00000 hva=0x6d83400000 -- pool-served, the GPU transport may window these pages ===
+[2026-12-05T18:03:11.275596634+00:00 WARN  aarch64] GUNYAH-HIGHMMIO: base=0x1c0800000 top=0x320000000 size=0x15f800000 (plat_mmio_base=0x1c0000000)
+[2026-12-05T18:03:11.277440436+00:00 INFO  crosvm::crosvm::sys::linux::device_helpers] Trying to attach block device: /data/media/0/AndnuxVM/disks/linux-disk.qcow2
+[2026-12-05T18:03:11.280829707+00:00 INFO  disk] disk size 10962599936
+[2026-12-05T18:03:11.580119967+00:00 INFO  aarch64] simplefb: 720x1600 format=a8r8g8b8 stride=2880 size=0x600000 guest_addr=0x1bfa00000
+[2026-12-05T18:03:11.580864811+00:00 INFO  hypervisor::gunyah::aarch64] GH: layout base=0x80000000 ram_top=0x1c0000000 size-max=0x2c0000000
+[2026-12-05T18:03:11.581107519+00:00 INFO  hypervisor::gunyah::aarch64] GH: pre-6.6 host kernel: omitting the RM-lowmem fence node                          (this RM generation rejects DTBs that carry it)
+[2026-12-05T18:03:11.581451790+00:00 INFO  aarch64] GH-SHIM: 13310 bytes at 0x80000000; payload 0x80600000, handoff 0x80400000, flags 0x0
+[2026-12-05T18:03:11.581478821+00:00 ERROR hypervisor::gunyah] GH-DIAG: GH_VM_SET_BOOT_CONTEXT failed
+[2026-12-05T18:03:11.624431894+00:00 WARN  hypervisor::gunyah::pin] GH-PIN[share]: 2554 of 2554 samples had no page present at 0x6c41600000 (region not fully populated?)
+[2026-12-05T18:03:11.770529706+00:00 ERROR hypervisor::gunyah] GUNYAH-SHARE-BLOB: gpa=0x80600000 size=0x13f400000 flags=0x7 FAILED after 145.888021ms: Invalid argument (os error 22)
+[2026-12-05T18:03:11.792832623+00:00 INFO  devices::virtio::vhost::user::device::handler::sys::linux] vhost-user connection closed
+[2026-12-05T18:03:11.793219967+00:00 INFO  crosvm] exiting with success
+[2026-12-05T18:03:11.828616113+00:00 ERROR crosvm] exiting with error 1: the architecture failed to build the vm
+
+Caused by:
+    failed to initialize virtual machine Invalid argument (os error 22)
+[!!] [pseudo/simplefb] crosvm 8s 内已退出, 看上方 stderr 定位原因
+[!] [pseudo/simplefb] 没起来，清理后试下一组...
+[*] 光盘未选择, 跳过
+[!!] 启动盘未选择/不存在
+[*] 系统盘: linux-disk.qcow2 [raw → 可写,bootindex=3]
+[*] 数据盘未选择, 跳过
+[*] 显示后端: 内置原生 Surface (crosvm_display) 已启用, 不走 VNC
+[*] 输入: 四通道已接入 (触摸 720x1600; 7784=usb-tablet 绝对指针)
+[*] ===== 启动组 2/5: 保护=pseudo 显示=simplefb 声音=0 网络=1 =====
+[*] 尝试启动 [pseudo/simplefb] ...
+[*] CMD: /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/crosvm run /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/edk2-gunyah.fd --name linux --mem 5120 --cpus 4 --hypervisor gunyah --disable-sandbox --no-balloon --protected-vm-pseudo-unprotected --prepare-lend-mthp-mode single --hugepages --pflash /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/../work/vars-clean.fd,block_size=262144 --block path=/data/media/0/AndnuxVM/disks/linux-disk.qcow2,bootindex=3 --simplefb width=720,height=1600,format=a8r8g8b8,poll-hz=60 --android-display-service crosvm_display --input multi-touch[path=/data/local/tmp/andnux_input_7782.sock,width=720,height=1600] --input keyboard[path=/data/local/tmp/andnux_input_7783.sock] --input absolute-mouse[path=/data/local/tmp/andnux_input_7784.sock,width=720,height=1600] --input switches[path=/data/local/tmp/andnux_input_7785.sock] --net tap-name=gunytap0,mac=52:54:00:12:34:56 --serial type=stdout,num=1,hardware=sbsa
+[2026-12-05T18:03:17.198454496+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x76e2a00000 size=0x400000 (4 MB)
+[2026-12-05T18:03:17.198754184+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:18.506796475+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:18.506956943+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:18.506981214+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 4 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:18.507509235+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:18.508330954+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:18.508678610+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508743558+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508757777+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508767621+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508777621+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508786110+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 64 skipped, 0 failed (err=0)
+[2026-12-05T18:03:18.508794391+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:18.508802204+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 64 units = 4 MB
+[2026-12-05T18:03:18.508811943+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:18.508822412+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 4 / 4 MB (100.0%) ===
+[2026-12-05T18:03:18.509917048+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:18.509946527+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:18.510162048+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 4 MB
+[2026-12-05T18:03:18.510368298+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x76e2600000 size=0x200000 (2 MB)
+[2026-12-05T18:03:18.510437464+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:19.139582829+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:19.139749964+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:19.139778349+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 2 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:19.140317308+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:19.140373870+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:19.141547777+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 1 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141661266+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 2 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141674339+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141687256+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141698193+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141745954+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:19.141761735+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:19.141770277+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 32 units = 2 MB
+[2026-12-05T18:03:19.141779652+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:19.141792933+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 2 / 2 MB (100.0%) ===
+[2026-12-05T18:03:19.141870589+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:19.141889652+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:19.142028610+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 2 MB
+[2026-12-05T18:03:19.147386995+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x75a3000000 size=0x13f400000 (5108 MB)
+[2026-12-05T18:03:19.147473766+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:19.759542828+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:19.759680693+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:19.759700380+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 5108 MB in 80 x 64 MB batches ...
+[✓] [pseudo/simplefb] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器
+[2026-12-05T18:03:25.091886993+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:25.092250951+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:25.111391160+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2554 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.111534337+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 5108 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.111600535+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 10216 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.111713139+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 20432 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.111954441+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 40864 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.112383816+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 81728 skipped, 0 failed (err=0)
+[2026-12-05T18:03:25.112731993+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:25.112748295+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 81728 units = 5108 MB
+[2026-12-05T18:03:25.112760535+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:25.112901420+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 5108 / 5108 MB (100.0%) ===
+[2026-12-05T18:03:25.114119493+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:25.114349233+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:25.263034024+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 5108 MB
+[2026-12-05T18:03:25.263329128+00:00 INFO  hypervisor::gunyah] GH-SHIM: window gpa=0x80600000 size=0x13f400000 prepared; it is shared after GH_VM_START and accepted by the shim
+[2026-12-05T18:03:25.311687358+00:00 INFO  hypervisor::gunyah] GH-FB: === framebuffer folio coverage: 6 / 6 MB (100.0%) at gpa=0x1bfa00000 hva=0x75a2800000 -- pool-served, the GPU transport may window these pages ===
+[2026-12-05T18:03:25.315489649+00:00 WARN  aarch64] GUNYAH-HIGHMMIO: base=0x1c0800000 top=0x320000000 size=0x15f800000 (plat_mmio_base=0x1c0000000)
+[2026-12-05T18:03:25.317522930+00:00 INFO  crosvm::crosvm::sys::linux::device_helpers] Trying to attach block device: /data/media/0/AndnuxVM/disks/linux-disk.qcow2
+[2026-12-05T18:03:25.322040743+00:00 INFO  disk] disk size 10962599936
+[2026-12-05T18:03:25.363285430+00:00 INFO  aarch64] simplefb: 720x1600 format=a8r8g8b8 stride=2880 size=0x600000 guest_addr=0x1bfa00000
+[2026-12-05T18:03:25.363985118+00:00 INFO  hypervisor::gunyah::aarch64] GH: layout base=0x80000000 ram_top=0x1c0000000 size-max=0x2c0000000
+[2026-12-05T18:03:25.364271941+00:00 INFO  hypervisor::gunyah::aarch64] GH: pre-6.6 host kernel: omitting the RM-lowmem fence node                          (this RM generation rejects DTBs that carry it)
+[2026-12-05T18:03:25.364837670+00:00 INFO  aarch64] GH-SHIM: 13310 bytes at 0x80000000; payload 0x80600000, handoff 0x80400000, flags 0x0
+[2026-12-05T18:03:25.364982253+00:00 ERROR hypervisor::gunyah] GH-DIAG: GH_VM_SET_BOOT_CONTEXT failed
+[2026-12-05T18:03:25.404471993+00:00 WARN  hypervisor::gunyah::pin] GH-PIN[share]: 2554 of 2554 samples had no page present at 0x7460a00000 (region not fully populated?)
+[2026-12-05T18:03:25.542536160+00:00 ERROR hypervisor::gunyah] GUNYAH-SHARE-BLOB: gpa=0x80600000 size=0x13f400000 flags=0x7 FAILED after 137.966615ms: Invalid argument (os error 22)
+[2026-12-05T18:03:25.590163087+00:00 ERROR crosvm] exiting with error 1: the architecture failed to build the vm
+
+Caused by:
+    failed to initialize virtual machine Invalid argument (os error 22)
+[!!] [pseudo/simplefb] crosvm 8s 内已退出, 看上方 stderr 定位原因
+[!] [pseudo/simplefb] 没起来，清理后试下一组...
+[*] 光盘未选择, 跳过
+[!!] 启动盘未选择/不存在
+[*] 系统盘: linux-disk.qcow2 [raw → 可写,bootindex=3]
+[*] 数据盘未选择, 跳过
+[*] 显示后端: 内置原生 Surface (crosvm_display) 已启用, 不走 VNC
+[*] 输入: 四通道已接入 (触摸 720x1600; 7784=usb-tablet 绝对指针)
+[*] ===== 启动组 3/5: 保护=pseudo 显示=simplefb 声音=0 网络=0 =====
+[*] 尝试启动 [pseudo/simplefb] ...
+[*] CMD: /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/crosvm run /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/edk2-gunyah.fd --name linux --mem 5120 --cpus 4 --hypervisor gunyah --disable-sandbox --no-balloon --protected-vm-pseudo-unprotected --prepare-lend-mthp-mode single --hugepages --pflash /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/../work/vars-clean.fd,block_size=262144 --block path=/data/media/0/AndnuxVM/disks/linux-disk.qcow2,bootindex=3 --simplefb width=720,height=1600,format=a8r8g8b8,poll-hz=60 --android-display-service crosvm_display --input multi-touch[path=/data/local/tmp/andnux_input_7782.sock,width=720,height=1600] --input keyboard[path=/data/local/tmp/andnux_input_7783.sock] --input absolute-mouse[path=/data/local/tmp/andnux_input_7784.sock,width=720,height=1600] --input switches[path=/data/local/tmp/andnux_input_7785.sock] --serial type=stdout,num=1,hardware=sbsa
+[2026-12-05T18:03:30.492089647+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x7c44000000 size=0x400000 (4 MB)
+[2026-12-05T18:03:30.492421106+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:31.675285428+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:31.675386730+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:31.675404543+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 4 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:31.675691886+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:31.676184126+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:31.678763397+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678804491+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678814543+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678822980+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678830272+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678837772+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 64 skipped, 0 failed (err=0)
+[2026-12-05T18:03:31.678845376+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:31.678851991+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 64 units = 4 MB
+[2026-12-05T18:03:31.678859230+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:31.678881053+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 4 / 4 MB (100.0%) ===
+[2026-12-05T18:03:31.679532407+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:31.679549282+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:31.679687251+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 4 MB
+[2026-12-05T18:03:31.679804074+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x7c43c00000 size=0x200000 (2 MB)
+[2026-12-05T18:03:31.679844438+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:32.321607824+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:32.321836730+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:32.321871365+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 2 MB in 1 x 64 MB batches ...
+[2026-12-05T18:03:32.322200063+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:32.322225792+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:32.323700897+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 1 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323814490+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 2 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323846001+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 4 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323855897+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 8 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323870115+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 16 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323890063+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 32 skipped, 0 failed (err=0)
+[2026-12-05T18:03:32.323926157+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:32.323956990+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 32 units = 2 MB
+[2026-12-05T18:03:32.323982980+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:32.324007876+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 2 / 2 MB (100.0%) ===
+[2026-12-05T18:03:32.324071886+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:32.324087511+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:32.324236105+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 2 MB
+[2026-12-05T18:03:32.331137251+00:00 INFO  hypervisor::gunyah::mthp] GH: preparing LEND region: hva=0x7b04600000 size=0x13f400000 (5108 MB)
+[2026-12-05T18:03:32.331234386+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: dropping caches + compacting ...
+[2026-12-05T18:03:32.950672928+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 1: enabled mTHP at 7 intermediate sizes (16kB-1024kB)
+[2026-12-05T18:03:32.950859855+00:00 INFO  hypervisor::gunyah::mthp] GH: MADV_HUGEPAGE: OK
+[2026-12-05T18:03:32.950888657+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: populating 5108 MB in 80 x 64 MB batches ...
+[✓] [pseudo/simplefb] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器
+[2026-12-05T18:03:37.311278655+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 2: population complete
+[2026-12-05T18:03:37.311540895+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3: cascading MADV_COLLAPSE (2MB -> 64KB) ...
+[2026-12-05T18:03:37.326924853+00:00 INFO  hypervisor::gunyah::mthp] GH:   2MB pass 0: 2554 OK, 0 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.327029020+00:00 INFO  hypervisor::gunyah::mthp] GH:   1MB pass 0: 0 OK, 5108 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.327096520+00:00 INFO  hypervisor::gunyah::mthp] GH:   512KB pass 0: 0 OK, 10216 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.327222301+00:00 INFO  hypervisor::gunyah::mthp] GH:   256KB pass 0: 0 OK, 20432 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.327478134+00:00 INFO  hypervisor::gunyah::mthp] GH:   128KB pass 0: 0 OK, 40864 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.327920895+00:00 INFO  hypervisor::gunyah::mthp] GH:   64KB pass 0: 0 OK, 81728 skipped, 0 failed (err=0)
+[2026-12-05T18:03:37.328276780+00:00 INFO  hypervisor::gunyah::mthp] GH: Phase 3 done — collapse summary (per 64KB unit):
+[2026-12-05T18:03:37.328292457+00:00 INFO  hypervisor::gunyah::mthp] GH:   2048KB: 81728 units = 5108 MB
+[2026-12-05T18:03:37.328302978+00:00 INFO  hypervisor::gunyah::mthp] GH:   uncollapsed (4KB): 0 units = 0 MB
+[2026-12-05T18:03:37.328403655+00:00 INFO  hypervisor::gunyah::mthp] GH: === large-page coverage: 5108 / 5108 MB (100.0%) ===
+[2026-12-05T18:03:37.329543915+00:00 INFO  hypervisor::gunyah::mthp] GH: mlock: OK
+[2026-12-05T18:03:37.329842926+00:00 INFO  hypervisor::gunyah::mthp] GH: verify (MADV_POPULATE_READ): OK, region fully backed
+[2026-12-05T18:03:37.495296936+00:00 INFO  hypervisor::gunyah::mthp] GH: dcache clean to PoC: 5108 MB
+[2026-12-05T18:03:37.495381520+00:00 INFO  hypervisor::gunyah] GH-SHIM: window gpa=0x80600000 size=0x13f400000 prepared; it is shared after GH_VM_START and accepted by the shim
+[2026-12-05T18:03:37.501451311+00:00 INFO  hypervisor::gunyah] GH-FB: === framebuffer folio coverage: 6 / 6 MB (100.0%) at gpa=0x1bfa00000 hva=0x7b03e00000 -- pool-served, the GPU transport may window these pages ===
+[2026-12-05T18:03:37.504825322+00:00 WARN  aarch64] GUNYAH-HIGHMMIO: base=0x1c0800000 top=0x320000000 size=0x15f800000 (plat_mmio_base=0x1c0000000)
+[2026-12-05T18:03:37.506961676+00:00 INFO  crosvm::crosvm::sys::linux::device_helpers] Trying to attach block device: /data/media/0/AndnuxVM/disks/linux-disk.qcow2
+[2026-12-05T18:03:37.511338863+00:00 INFO  disk] disk size 10962599936
+[2026-12-05T18:03:37.541948082+00:00 INFO  aarch64] simplefb: 720x1600 format=a8r8g8b8 stride=2880 size=0x600000 guest_addr=0x1bfa00000
+[2026-12-05T18:03:37.542511676+00:00 INFO  hypervisor::gunyah::aarch64] GH: layout base=0x80000000 ram_top=0x1c0000000 size-max=0x2c0000000
+[2026-12-05T18:03:37.542822561+00:00 INFO  hypervisor::gunyah::aarch64] GH: pre-6.6 host kernel: omitting the RM-lowmem fence node                          (this RM generation rejects DTBs that carry it)
+[2026-12-05T18:03:37.543306520+00:00 INFO  aarch64] GH-SHIM: 13310 bytes at 0x80000000; payload 0x80600000, handoff 0x80400000, flags 0x0
+[2026-12-05T18:03:37.543410217+00:00 ERROR hypervisor::gunyah] GH-DIAG: GH_VM_SET_BOOT_CONTEXT failed
+[2026-12-05T18:03:37.628125426+00:00 WARN  hypervisor::gunyah::pin] GH-PIN[share]: 2554 of 2554 samples had no page present at 0x79c2000000 (region not fully populated?)
+[2026-12-05T18:03:37.777361103+00:00 ERROR hypervisor::gunyah] GUNYAH-SHARE-BLOB: gpa=0x80600000 size=0x13f400000 flags=0x7 FAILED after 149.123229ms: Invalid argument (os error 22)
+[2026-12-05T18:03:37.823405582+00:00 ERROR crosvm] exiting with error 1: the architecture failed to build the vm
+
+Caused by:
+    failed to initialize virtual machine Invalid argument (os error 22)
+[!!] [pseudo/simplefb] crosvm 8s 内已退出, 看上方 stderr 定位原因
+[!] [pseudo/simplefb] 没起来，清理后试下一组...
+[*] 光盘未选择, 跳过
+[!!] 启动盘未选择/不存在
+[*] 系统盘: linux-disk.qcow2 [raw → 可写,bootindex=3]
+[*] 数据盘未选择, 跳过
+[*] 显示后端: 内置原生 Surface (crosvm_display) 已启用, 不走 VNC
+[*] 输入: 四通道已接入 (触摸 720x1600; 7784=usb-tablet 绝对指针)
+[*] ===== 启动组 4/5: 保护=none 显示=simplefb 声音=0 网络=1 =====
+[*] 尝试启动 [none/simplefb] ...
+[*] CMD: /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/crosvm run /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/edk2-gunyah.fd --name linux --mem 5120 --cpus 4 --hypervisor gunyah --disable-sandbox --no-balloon --pflash /data/user/0/com.gunyah.andnuxvm/files/gunyahvm/unixnu-bin/../work/vars-clean.fd,block_size=262144 --block path=/data/media/0/AndnuxVM/disks/linux-disk.qcow2,bootindex=3 --simplefb width=720,height=1600,format=a8r8g8b8,poll-hz=60 --android-display-service crosvm_display --input multi-touch[path=/data/local/tmp/andnux_input_7782.sock,width=720,height=1600] --input keyboard[path=/data/local/tmp/andnux_input_7783.sock] --input absolute-mouse[path=/data/local/tmp/andnux_input_7784.sock,width=720,height=1600] --input switches[path=/data/local/tmp/andnux_input_7785.sock] --net tap-name=gunytap0,mac=52:54:00:12:34:56 --serial type=stdout,num=1,hardware=sbsa
+[2026-12-05T18:03:43.733492246+00:00 WARN  hypervisor::gunyah::pin] GH-PIN[preboot]: 2557 of 2557 samples had no page present at 0x70cf800000 (region not fully populated?)
+[✓] [none/simplefb] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器

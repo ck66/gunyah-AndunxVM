@@ -1582,11 +1582,15 @@ object GunyahManager {
                 "none:gpu:0:1:1 none:gpu:0:0:1 none:gpu:0:0:0 none:simplefb:0:0:1"
             else "none:simplefb:0:1:1 none:simplefb:0:0:1 none:simplefb:0:0:0"
             "gpu" -> "without:gpu:1:0:1 without:gpu:0:1:1 without:gpu:0:0:1 without:gpu:0:0:0 pseudo:gpu:0:0:1"
-            // without(保护) 下 host 无法访问 lent 内存 → 磁盘/输入全废（假成功），
-            // 因此 auto 链把 none(非保护) 放在 without 之前，避免白等一轮。
+            // v3.0.26：auto 链里删掉 none。
+            // 实测（SM8650 / K80，6.1.157-mi）：高通商用 hyp.mbn 在 EL2 直接拒绝非保护 VM
+            // （GH_RM_VM_AUTH_NONE），表现不是报错而是整机冻死，只能长按电源键。这一组成功率
+            // 恒为 0、代价最大，绝不能排在能用的组合前面。
+            // 同时把 without 提到 pseudo 之后：pseudo 在 >2GB guest 上会被 SCM 拒绝
+            // （qcom_scm Assign memory protection call failed -22），而 without 5120MB 实测可用。
             else -> if (preferGpu)
-                "pseudo:gpu:0:1:1 pseudo:gpu:0:0:1 pseudo:gpu:0:0:0 pseudo:simplefb:0:0:1 none:gpu:0:0:1 none:simplefb:0:0:1 without:simplefb:0:0:1"
-            else "pseudo:simplefb:0:1:1 pseudo:simplefb:0:0:1 pseudo:simplefb:0:0:0 none:simplefb:0:0:1 without:simplefb:0:0:1"
+                "pseudo:gpu:0:1:1 pseudo:gpu:0:0:1 without:gpu:0:1:1 without:gpu:0:0:1 without:gpu:0:0:0 without:simplefb:0:0:1"
+            else "pseudo:simplefb:0:1:1 pseudo:simplefb:0:0:1 pseudo:simplefb:0:0:0 without:simplefb:0:1:1 without:simplefb:0:0:1 without:simplefb:0:0:0"
         }
         // 模板规则：
         //  - 赋值行直接写变量名（VAR=...），绝不能带 @D 前缀（否则生成 $VAR= 非法赋值）；
@@ -3432,11 +3436,22 @@ try_start() {
         # v2.0.19：原生显示一旦确认 crosvm 存活、Gunyah shim 没崩，就立刻写
         # vm.state=uefi。APP 轮询读到（或看到下面这行日志）会马上进显示器，
         # 不再等后面 14 秒判活观察 —— UEFI 菜单 / GRUB 从第一帧就能看到并能按 ESC/F2。
-        # 只写一次，避免每轮循环刷状态文件；状态之后仍会正常推进到 running / starting。
-        if [ "@DNATIVE_ACTIVE" = "1" ] && [ "@DWAITED" -ge 5 ] && [ "@D{UEFI_MARKED:-0}" = "0" ]; then
-            UEFI_MARKED=1
-            echo "[✓] [@DLABEL] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器"
-            echo uefi > "@DSTATE" 2>/dev/null
+        # v3.0.26：旧判据「crosvm 活过 5 秒」在 VM 根本建不起来时同样成立 —— 这正是
+        #   「黑屏且零提示」的来源（SHARE 失败后 crosvm 还挂着，APP 已跳显示器）。
+        #   现在要求日志里出现 shim 真正接受客人的标志（SHIM accept / handing over to
+        #   the payload）才写 uefi；30 秒仍无标记但进程活着时兜底进显示器，避免死等。
+        if [ "@DNATIVE_ACTIVE" = "1" ] && [ "@D{UEFI_MARKED:-0}" = "0" ] && [ "@DWAITED" -ge 5 ]; then
+            UEFI_READY=0
+            if log_since | grep -aqE "handing over to the payload|SHIM: accepted|the shim accepted"; then
+                UEFI_READY=1
+            elif [ "@DWAITED" -ge 30 ]; then
+                UEFI_READY=1
+            fi
+            if [ "@D{UEFI_READY}" = "1" ]; then
+                UEFI_MARKED=1
+                echo "[✓] [@DLABEL] 检测到 uefi: UEFI 帧缓冲已就绪, 立即进入显示器"
+                echo uefi > "@DSTATE" 2>/dev/null
+            fi
         fi
         if [ "@DNATIVE_ACTIVE" = "1" ]; then
             # 原生显示没有 VNC 端口可等；crosvm 进程活着就继续（后面还有 14s 观察窗口）

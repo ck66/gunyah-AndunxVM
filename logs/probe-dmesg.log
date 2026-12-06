@@ -1,0 +1,38 @@
+[10256.829168] PROBE_START_1206
+[10257.131397] MI_TP_I][xiaomi_touch_mode:679]: cmd: 0, mode: 1000
+[10257.131411] MI_TP_I][xiaomi_touch_set_mode_value:506]: touch_id:0, mode:1000,val:1
+[10257.131420] [FTS_TS_I][fts_set_cur_value:3004]: touch mode:1000, value:1
+[10257.148488] MI_TP_I][xiaomi_touch_mode:679]: cmd: 0, mode: 1103
+[10257.148502] MI_TP_I][xiaomi_touch_set_mode_value:506]: touch_id:0, mode:1103,val:1
+[10257.148509] [FTS_TS_I][fts_set_cur_value:3004]: touch mode:1103, value:1
+[10257.151313] probe (29503): drop_caches: 3
+[10257.227518] [xiaomi_power] pm_get_batt_current_now:  battery current: 492mA 
+[10257.244521] BATTERY_CHG: xm_batt_update_work: batt_update_work: batt_temp:31900 blank_state:0,second_blank_state:1,interval:10,soc:99
+[10257.614230] BATTERY_CHG: charger_notifier_event: charger_notifier_event: set thermal_board_temp: 313
+[10258.513956] probe (29503): drop_caches: 3
+[10259.087869] probe (29503): drop_caches: 3
+[10259.784154] PowerDet:start 
+[10259.784266] PowerDet:active wake lock: qcom_rx_wakelock, active_since: 15 ms , active_count: 10307
+[10259.810582] PowerDet:dump_top5_task:2026-12-06 05:22:53.30161(android time)
+[10259.810599] PowerDet:Cpu usage:3% user + 0% kernel, comm:ueventd, pid:246, cpu_mask:ff, pcomm:ueventd, ppid:246
+[10259.810606] PowerDet:Cpu usage:0% user + 3% kernel, comm:probe, pid:29503, cpu_mask:ff, pcomm:probe, ppid:29503
+[10259.810612] PowerDet:Cpu usage:0% user + 3% kernel, comm:MiBrightness, pid:2108, cpu_mask:ff, pcomm:vendor.xiaomi.h, ppid:1881
+[10259.810618] PowerDet:Cpu usage:1% user + 0% kernel, comm:droidvmd, pid:12602, cpu_mask:ff, pcomm:droidvmd, ppid:12581
+[10259.810623] PowerDet:Cpu usage:1% user + 0% kernel, comm:surfaceflinger, pid:2122, cpu_mask:7c, pcomm:surfaceflinger, ppid:2122
+[10260.123808] [mi_disp:_sde_kms_drm_check_dpms [msm_drm]][2026-12-06 05:22:53.343389] [I]conn67 early_trigger:1 (power mode 2->2, fps 120->60) - 0.11(ms)
+[10260.126827] [mi_disp:mi_dsi_panel_set_dc_mode_locked [msm_drm]] [I]DC mode: TODO
+[10260.765790] [kworke][0xb5d617dee5][05:22:53.985364] kiwi_v2: [20847:I:PMO] pmo_core_enable_wow_in_fw: drv wow is enabled
+[10260.786589] [kworke][0xb5d61df6ad][05:22:54.006161] kiwi_v2: [20847:E:PMO] pmo_core_enable_wow_in_fw: FW not ready to WOW reason code: 7
+[10262.599092] t1_gpio_write  count = 0xc
+[10262.599113] t1_gpio_write  config[0]= 0x30
+[10262.599135] gpio-mi-t1 soc:mi_t1_chip: gpio_mi_t1_set_general, gpio_type [0] set, rc [0], buf = 00
+[10262.599147] gpio-mi-t1 soc:mi_t1_chip: gpio_mi_t1_set_general, gpio_type [1] set, rc [0], buf = 0
+[10264.175518] qcom_scm firmware:qcom_scm: Assign memory protection call failed -22
+[10264.175528] gunyah_share: mem_share FAILED ret=-22 gpa=0x80600000 size=0x13fa00000 label=525824 handle=0xffffffff — dumping tracked parcels near this gpa:
+[10264.175531] gunyah_share:   parcel label=525824 gpa=0x80600000 size=0x13fa00000 handle=0xffffffff  <== OVERLAPS new region
+[10264.175533] gunyah_share:   parcel label=1 gpa=0x80400000 size=0x200000 handle=0x8
+[10264.175535] gunyah_share:   parcel label=0 gpa=0x80000000 size=0x400000 handle=0x9
+[10264.201018] [drm:sde_vm_mem_release_notification_handler:43] mem release notification for tag: 0
+[10264.202223] [drm:sde_vm_mem_release_notification_handler:43] mem release notification for tag: 0
+[10264.212013] type=1400 audit(1796534577.427:15443): avc:  denied  { ipc_lock } for  comm="kworker/7:0" capability=14  scontext=u:r:kernel:s0 tcontext=u:r:kernel:s0 tclass=capability permissive=0
+[10264.214743] type=1400 audit(1796534577.431:15444): avc:  denied  { ipc_lock } for  comm="kworker/7:0" capability=14  scontext=u:r:kernel:s0 tcontext=u:r:kernel:s0 tclass=capability permissive=0

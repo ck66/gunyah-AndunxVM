@@ -1834,6 +1834,10 @@ class LinuxHomeActivity : BaseActivity() {
         val cfg = GunyahManager.loadConfig(this).apply {
             name = "linux_install"; memMB = 5120; cpus = 4
             resolution = "720x1584"; displayMode = "simplefb"; displayBackend = "android"
+            // v3.0.26：SM8650 上 pseudo 模式在 >2GB 的 guest RAM 共享时会被 SCM 拒绝
+            // （dmesg: qcom_scm Assign memory protection call failed -22），实测 without
+            // 模式 5120MB 可正常从盘引导，故 Linux 固定用 without。
+            prot = "without"
             pciUseToolchainCrosvm = true; audio = true; gpu = false
             cdRom = iso; bootDisk = target; bootDiskRo = false
             systemDisk = ""; dataDisk = ""; bootOrder = "disk"
@@ -1848,6 +1852,8 @@ class LinuxHomeActivity : BaseActivity() {
         val cfg = GunyahManager.loadConfig(this).apply {
             name = "linux"; memMB = 5120; cpus = 4
             resolution = "720x1584"; displayMode = "simplefb"; displayBackend = "android"
+            // v3.0.26：见 startInstall —— Linux 走 without（pseudo 在 5GB 上必挂 -22）
+            prot = "without"
             pciUseToolchainCrosvm = true; audio = true; gpu = false
             cdRom = ""; bootDisk = ""; systemDisk = booted; systemDiskRo = false
             dataDisk = ""; bootOrder = "disk"
